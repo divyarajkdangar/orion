@@ -24,6 +24,7 @@
 import json, os, re, sys, time, subprocess, base64, tempfile, threading, webbrowser
 import urllib.request, urllib.error, urllib.parse
 import ctypes, secrets as _secrets
+os.umask(0o077)      # every file ORION writes (memory, conversations, logs) is readable by this account only
 import orion_agent   # the brain (agent loop, tools, permission gate)
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -257,8 +258,7 @@ def run(cmd, timeout=60):
 
 # The behaviours first written for the downloadable app: spoken "press Allow" when the Mac shows a permission popup,
 # longer patience while such a popup is open, one answer for things said while busy, the Mac's Contacts as a second
-# place to look people up, and the camera. On in both builds since 2026-11-27 (the owner asked for the app's features
-# in the personal ORION too). False switches all of them off.
+# place to look people up, and the camera. False switches all of them off.
 EXTRAS = True
 # The app shell watches for the Mac's own permission popups and reports them here (orion_agent.perm_popup).
 PERM = {"on": False, "since": 0.0, "last_hint": 0.0, "apps": [], "apps_ts": 0.0}
@@ -670,6 +670,11 @@ def maybe_reflect():
             return
         total = episode_count()
         base = m.get("episodes_at_reflection", 0)
+        if total < base:          # the episodes file was trimmed below the last count: count again from here
+            def rebase(mm):
+                mm["episodes_at_reflection"] = total
+            mem_update(rebase)
+            base = total
         if total < base + REFLECT_MIN_EPISODES:
             # first ever sighting -> stamp baseline without learning
             if not m.get("last_reflection"):
@@ -774,7 +779,9 @@ def tg_loop():
                     if not c.get("chat_id"):
                         # nobody owns this bot yet: only the chat that sends the code shown in ORION's window becomes the owner
                         who = str(msg.get("from", {}).get("first_name") or "you")[:40]
-                        if TG_PAIR["code"] and time.time() < TG_PAIR["until"] and re.sub(r"\D", "", text) == TG_PAIR["code"]:
+                        if (TG_PAIR["code"] and time.time() < TG_PAIR["until"] and TG_PAIR["wrong"] < 5
+                                and str(msg.get("chat", {}).get("type") or "") == "private"
+                                and re.sub(r"\D", "", text) == TG_PAIR["code"]):
                             c["chat_id"], c["owner"] = chat_id, who
                             tg_save(c)
                             TG_PAIR["code"] = ""
@@ -807,10 +814,9 @@ def tg_loop():
 
 
 def popup_watch():
-    """The personal ORION has no app shell that could watch for the Mac's permission popups, so a small helper does
-    (orion_popup_watch, built from orion_popup_watch.swift). It prints "on <owner>" and "off"; the agent then says
-    "press Allow in the popup" if it is in the middle of something. The downloadable app does not ship the helper:
-    its own shell does the watching."""
+    """ORION's window is a browser page, which cannot see the Mac's permission popups, so a small helper watches for them
+    (orion_popup_watch, built from orion_popup_watch.swift by the installer). It prints "on <owner>" and "off"; the
+    agent then says "press Allow in the popup" if it is in the middle of something. Without the helper this is off."""
     exe = os.path.join(ROOT, "orion_popup_watch")
     if not os.path.exists(exe):
         return
@@ -839,7 +845,10 @@ def exec_step(st):
             wait_frontmost(st.get("value", st.get("app", "")), tries=8)
             return "open_app ok"
         if act == "open_url":
-            subprocess.Popen(["open", st.get("value", st.get("url", ""))])
+            u = str(st.get("value", st.get("url", "")) or "")
+            if not re.match(r"^https?://", u, re.I):
+                return "open_url refused: only http and https links"
+            subprocess.Popen(["open", u])
             return "open_url ok"
         if act == "say":
             txt = str(st.get("text", st.get("value", "")))[:500]
@@ -1412,8 +1421,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- Screenshot ----------
     def route_shot(self, d=None):
-        p = os.path.join(tempfile.gettempdir(), "orion_shot.jpg")
-        pp = os.path.join(tempfile.gettempdir(), "orion_shot.png")
+        tag = _secrets.token_hex(4)
+        p = os.path.join(tempfile.gettempdir(), "orion_shot_%s.jpg" % tag)
+        pp = os.path.join(tempfile.gettempdir(), "orion_shot_%s.png" % tag)
         save_path = None
         if isinstance(d, dict):
             save_path = (d.get("save_path") or "").strip() or None
@@ -1792,14 +1802,31 @@ if __name__ == "__main__":
     except Exception:
         _busy = False
     if _busy:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/ping" % PORT, timeout=3) as _r:
+                _ours = b"ORION Bridge" in _r.read()
+        except Exception:
+            _ours = False
+        if not _ours:
+            print("Port %d is used by another program, so ORION cannot start. Quit that program, "
+                  "or start ORION with ORION_PORT set to a free port." % PORT)
+            raise SystemExit(1)
         print("ORION Bridge already running on port %d: opening the interface." % PORT)
         if AUTO_OPEN:
             open_hud(launch)
         raise SystemExit(0)
 
+    for _p in (MEM_FILE, EP_FILE, TG_FILE, KEYS_FILE, os.path.join(STATE_DIR, ".orion_agent.json"),
+               os.path.expanduser("~/.orion_bridge.log"), os.path.expanduser("~/.orion_dev_restart.json"),
+               os.path.expanduser("~/.orion_dev_restart.log"), "/tmp/orion_requests.log"):
+        try:
+            if os.path.isfile(_p) and os.stat(_p).st_uid == os.getuid():
+                os.chmod(_p, 0o600)     # files written by older versions were readable by other accounts
+        except Exception:
+            pass
     print("=" * 54)
     print("  ORION BRIDGE v4.0 - FULL MAC CONTROL + CLAUDE AGENT")
-    print("  URL     : " + launch)
+    print("  URL     : " + url + "  (open orion.app; the access token is never printed)")
     print("  ACCESS  : " + ("FULL SYSTEM + GUI AUTOMATION" if FULL_ACCESS else "ALLOWLIST"))
     print("  MEMORY  : " + MEM_FILE)
     print("  EPISODES: " + EP_FILE)

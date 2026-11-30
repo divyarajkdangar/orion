@@ -1,5 +1,5 @@
 // ORION Status — tiny menu-bar control for the ORION agent.
-// Click the antenna icon: Talk, Look at screen, Stop, Wake/Mute toggles, open HUD.
+// Click the antenna icon: Talk, Look at screen, Stop, mute / unmute the microphone, open the ORION window.
 // While watch mode is on, the icon turns into an eye (checked every 3 s).
 // Talks to the ORION bridge on 127.0.0.1:8765 (token read from ~/.orion_keys.json).
 import AppKit
@@ -92,13 +92,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         watchItem.target = self
         m.addItem(watchItem)
         m.addItem(.separator())
-        add(m, "Wake word: ON", #selector(wakeOn))
-        add(m, "Wake word: OFF", #selector(wakeOff))
-        add(m, "Mute ORION (mic + voice)", #selector(muteOn))
-        add(m, "Unmute ORION (live mic resumes)", #selector(muteOff))
+        add(m, "Mute my microphone", #selector(muteOn))
+        add(m, "Unmute my microphone", #selector(muteOff))
         m.addItem(.separator())
-        add(m, "Open ORION HUD", #selector(openHUD))
-        add(m, "🪟  ORION Window (no browser UI)", #selector(openWindow))
+        add(m, "🪟  Open the ORION window", #selector(openWindow))
         m.addItem(.separator())
         add(m, "Quit ORION Status", #selector(quit))
         item.menu = m
@@ -155,14 +152,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func talk()    { send("listen") }
     @objc func look()    { send("vision") }
     @objc func stopIt()  { send("stop", focus: false) }
-    @objc func wakeOn()  { send("wake_on", focus: false) }
-    @objc func wakeOff() { send("wake_off", focus: false) }
     @objc func muteOn()  { send("mute_on", focus: false) }
     @objc func muteOff() { send("mute_off", focus: false) }
 
-    /// Post a pulse. Interactive actions bring the HUD forward; if no page
-    /// acknowledges within ~4.5s, open a fresh HUD tab with #pulse=<action>
-    /// so the action ALWAYS happens somewhere visible.
+    /// Post a pulse. Interactive actions bring ORION's window forward; if no page
+    /// acknowledges within ~4.5s, open the window (never a second one: two would both listen).
     func send(_ action: String, focus: Bool = true) {
         guard let t = token(), let url = URL(string: BASE + "/pulse") else {
             if focus { openHUD() }
@@ -206,29 +200,32 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.resume()
     }
 
-    func openHUDWithPulse(_ action: String) {
+    func openHUDWithPulse(_ action: String) { openWindowWith(hash: "#pulse=" + action) }
+
+    @objc func openHUD() { openWindow() }
+
+    /// A plain browser tab: only when the window script is missing.
+    func openBrowserTab() {
         guard let t = token(), var c = URLComponents(string: BASE + "/") else { return }
         c.queryItems = [URLQueryItem(name: "k", value: t)]
-        c.fragment = "pulse=" + action
         if let u = c.url { NSWorkspace.shared.open(u) }
     }
 
-    @objc func openHUD() {
-        guard let t = token(), var c = URLComponents(string: BASE + "/") else { return }
-        c.queryItems = [URLQueryItem(name: "k", value: t)]
-        if let u = c.url { NSWorkspace.shared.open(u) }
-    }
-    @objc func openWindow() {
-        // chromeless app-mode window via the helper script (no tabs, no URL bar)
+    /// ORION's own window (orion_hud.sh): brings it to the front when it is open, opens it otherwise.
+    @objc func openWindow() { openWindowWith(hash: "") }
+    func openWindowWith(hash: String) {
         let script = NSHomeDirectory() + "/Library/Application Support/orion/orion_hud.sh"
         if FileManager.default.fileExists(atPath: script) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
             p.arguments = [script]
+            var env = ProcessInfo.processInfo.environment
+            env["ORION_HUD_HASH"] = hash
+            p.environment = env
             try? p.run()
             return
         }
-        openHUD()
+        openBrowserTab()
     }
 
     @objc func quit() { NSApp.terminate(nil) }

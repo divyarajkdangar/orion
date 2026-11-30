@@ -66,8 +66,8 @@ def restart():
             break
         time.sleep(0.5)
     time.sleep(1)
-    env = dict(os.environ, ORION_NO_OPEN="1")
-    subprocess.call(["/usr/bin/open", "-a", os.path.join(DIR, "orion.app")], env=env)
+    # --env reaches the app (a plain env= does not): the window is already open and reconnects by itself
+    subprocess.call(["/usr/bin/open", "--env", "ORION_NO_OPEN=1", "-a", os.path.join(DIR, "orion.app")])
     for _ in range(40):
         time.sleep(1)
         if (bridge_pids() - old) and healthy():   # a NEW bridge answers, not the old one

@@ -1,7 +1,6 @@
-// ORION (personal build): watches for the Mac's own permission popups and tells the bridge, one line per change:
+// ORION: watches for the Mac's own permission popups and tells the bridge, one line per change:
 //   "on <owner>"  a new popup appeared      "off"  the last one went away
 // It reads only which system helper owns each window and how big it is. That needs no permission.
-// The downloadable app does the same inside its own shell (shell/main.swift), so it does not ship this helper.
 import CoreGraphics
 import Foundation
 

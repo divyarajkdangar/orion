@@ -26,6 +26,19 @@ step() { echo ""; echo "── $* ──"; }
 ask()  { local a; read -r -p "  $1 [y/N] " a; case "$a" in [yY]*) return 0;; *) return 1;; esac; }
 bye()  { read -r -p "  Press Enter to close." _; exit "${1:-0}"; }
 
+if [ ! -t 0 ]; then
+  ME="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  echo "ORION's installer needs a person at the keyboard (Mac password, Claude sign-in, permission switches)."
+  xattr -d com.apple.quarantine "$ME" 2>/dev/null
+  chmod +x "$ME" 2>/dev/null
+  if /usr/bin/open -a Terminal "$ME"; then
+    echo "It is now running in a Terminal window: follow the steps there."
+    exit 0
+  fi
+  echo "Could not open Terminal. Open Terminal yourself and run:  bash \"$ME\""
+  exit 1
+fi
+
 echo "=============================================="
 echo " ORION INSTALLER (new Mac)"
 echo "=============================================="
@@ -146,8 +159,8 @@ if [ ! -x "$HOME/.orion_voice/venv/bin/python" ]; then
     info "later:  bash ~/Desktop/orion/setup_voice.sh  (until then you can type to ORION)"
   fi
 fi
-info "starting ORION…"
-/usr/bin/open -a "$DIR/orion.app"
+info "starting ORION (a fresh start, so the permissions you just granted apply)…"
+bash "$DIR/restart.sh" >/dev/null 2>&1
 for i in $(seq 1 25); do
   curl -s -m 2 -X POST http://127.0.0.1:8765/ping | grep -q true && break
   sleep 1
@@ -161,7 +174,7 @@ fi
 echo ""
 echo "=============================================="
 echo " DONE. Notes for this Mac:"
-echo "  · grant Accessibility + Screen Recording to orion.app, then quit and reopen it"
+echo "  · if you change a permission for orion.app later:  bash ~/Desktop/orion/restart.sh"
 echo "  · a Mac mini has no built-in microphone: plug in a mic or headset for voice"
 echo "  · Telegram (optional): Settings in the ORION window > Telegram"
 echo "  · health check any time: curl -s -X POST http://127.0.0.1:8765/selftest"

@@ -3,6 +3,10 @@
 # Creates ~/.orion_voice/venv (Python 3.12) with the speech packages and downloads the models
 # (about 3 GB in total, kept in ~/.cache/huggingface). The bridge starts the engine by itself afterwards.
 set -e
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != "1" ]; then     # also right inside a Rosetta terminal
+  echo "The voice engine needs a Mac with Apple Silicon (M1 or later). You can still type to ORION."
+  exit 1
+fi
 DIR="$HOME/.orion_voice"
 mkdir -p "$DIR"
 if ! command -v uv >/dev/null 2>&1; then

@@ -249,7 +249,9 @@ def resolve_person(to):
     k = person_key(t)
     cands = [k] if k in facts else []
     slug = re.sub(r"\s+", "_", t.lower())
-    cands += [x for x in facts if x.startswith("person_") and (slug in x or x[7:] in slug)]
+    toks = set(t for t in slug.split("_") if t)
+    cands += [x for x in facts if x.startswith("person_") and x not in cands and toks and
+              (set(x[7:].split("_")) <= toks or toks <= set(x[7:].split("_")))]
     for c in cands:
         try:
             return json.loads(facts[c])
@@ -705,7 +707,7 @@ find mdfind mdls file stat ps top pmset sysctl sw_vers system_profiler uname hos
 ifconfig ping cal bc jq tree cut tr sed awk pbpaste lsof netstat vm_stat ioreg last w dig nslookup host whois sleep
 true basename dirname realpath readlink md5 shasum xxd od strings column nl fold diff cmp test seq locale
 screencapture afplay scutil defaults diskutil networksetup launchctl git brew pip pip3 python3 node npm
-shortcuts osascript curl tmutil softwareupdate security""".split())
+shortcuts osascript tmutil softwareupdate security""".split())
 SAFE_SUB = {   # commands that are only safe with certain subcommands / flags
     "git": {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame", "tag"},
     "brew": {"list", "info", "search", "outdated", "--version", "config", "doctor", "deps", "leaves"},
@@ -723,17 +725,18 @@ SAFE_SUB = {   # commands that are only safe with certain subcommands / flags
     "osascript": set(),   # always ask (it can do anything)
 }
 FLAG_BLOCK = {
-    "find": re.compile(r"\s-(delete|exec|execdir|ok|okdir|fprint)\b"),
-    "sed": re.compile(r"\s-i\b|\s--in-place|/w\s|[;{'\"]\s*w\s"),
+    "find": re.compile(r"\s-(delete|exec|execdir|ok|okdir|fprint\w*|fls)\b"),
+    "sed": re.compile(r"\s-[A-Za-z]*i|\s--in-place|/w\s|[;{'\"]\s*w\s"),
     "curl": re.compile(r"\s(-o|-O|--output|--remote-name|-d|--data\S*|--json|-X|--request|-T|--upload-file|-F|--form|-K|--config)\b"),
-    "sort": re.compile(r"\s(-o|--output)\b"),
-    "tree": re.compile(r"\s-o\b"),
-    "xxd": re.compile(r"\s-r\b"),
+    "sort": re.compile(r"\s-[A-Za-z]*o|\s--output\b"),
+    "tree": re.compile(r"\s-[A-Za-z]*o"),
+    "xxd": re.compile(r"\s-[A-Za-z]*r"),
     "git": re.compile(r"\s(--output|-o)\b"),
     "networksetup": re.compile(r"\s-set|\s-create|\s-remove|\s-delete|\s-add"),
     "pmset": re.compile(r"^\s*pmset\s+(?!-g)"),
     "awk": re.compile(r"system\s*\(|\|\s*\"|>\s*\""),
-    "open": re.compile(r"\.(command|sh|tool|pkg|mpkg)\b", re.I),
+    "open": re.compile(r"\.(command|sh|tool|pkg|mpkg|app|terminal|workflow|scpt|scptd|applescript|jar|fileloc)\b|"
+                       r"\s-a\s+[\"']?(Terminal|iTerm)|\s-b\s+com\.apple\.Terminal", re.I),
     "diskutil": re.compile(r"erase|partition|unmount|eject|repair|resize|delete|reformat", re.I),
 }
 
@@ -744,10 +747,13 @@ def shell_is_safe(cmd):
         return True
     if re.search(r"`|\$\(|<\(|\bsudo\b|\bxargs\b|\beval\b", c):
         return False
-    # output redirection anywhere other than /dev/null
-    if re.search(r"(?<![0-9&])>>?(?!\s*/dev/null|&)", re.sub(r"[0-9]?>&[0-9]", "", c)):
+    if DEV_SECRET_RE.search(c):          # keys, tokens, SSH and browser secrets: always ask
         return False
-    for seg in re.split(r"\|\||&&|;|\||\n", c):
+    # output redirection: only to /dev/null or between streams (2>&1); any other ">" may write a file
+    c = re.sub(r"[0-9]*>&[0-9]+-?|&?[0-9]*>>?\s*/dev/null\b", " ", c)
+    if ">" in c:
+        return False
+    for seg in re.split(r"\|\||&&|;|\||&|\n", c):     # a lone & also starts a second command
         seg = seg.strip()
         if not seg:
             continue
@@ -771,7 +777,7 @@ def shell_is_safe(cmd):
 
 # AppleScript that destroys, sends, runs shell or powers the Mac down asks first. Opening, setting, creating and
 # typing do not: the click and type tools were never gated, and asking for every "set x to y" made ORION tiresome.
-RISKY_AS = re.compile(r"\b(delete|remove|send|do shell script|shut ?down|restart|log ?out|empty( the)? trash|erase|"
+RISKY_AS = re.compile(r"\b(delete|remove|send|do shell script|do script|run script|do JavaScript|shut ?down|restart|log ?out|empty( the)? trash|erase|"
                       r"move .{0,80} to trash|format|purchase|buy|pay|transfer)\b", re.I)
 
 
@@ -788,9 +794,17 @@ def needs_confirm(name, a):
     if name == "wipe_memory":
         return "erase everything I remember about you"
     if name == "set_routine":
-        steps = str(a.get("steps") or "")
-        if re.search(r"command", steps):
-            return "schedule the routine \"%s\" that runs shell commands automatically" % a.get("name", "")
+        try:
+            steps = json.loads(str(a.get("steps") or "[]"))
+            steps = steps if isinstance(steps, list) else [steps]
+        except Exception:
+            return "schedule the routine \"%s\" (its steps could not be read)" % a.get("name", "")
+        for st in steps:
+            act = str((st or {}).get("action") or "").lower() if isinstance(st, dict) else "?"
+            val = str((st or {}).get("value") or (st or {}).get("url") or "") if isinstance(st, dict) else ""
+            if act not in ("ask", "open_app", "open_url", "say", "volume", "notify", "wait") or \
+                    (act == "open_url" and not re.match(r"^https?://", val, re.I)):
+                return "schedule the routine \"%s\" that runs commands automatically" % a.get("name", "")
         return None
     if not CONFIRM_COMMS:
         return None
@@ -814,13 +828,17 @@ class Confirm(object):
 
 PENDING = {}
 _pend_lock = threading.Lock()
-YES_RE = re.compile(r"^\W*(yes|yeah|yep|yup|ya|sure|ok|okay|go|go ahead|do it|confirm|confirmed|approve|approved|send it|proceed|affirmative|y)\b", re.I)
+_YES_W = (r"(?:yes|yeah|yep|yup|ya|yah|sure|ok|okay|alright|all right|go|go ahead|go for it|do it|confirm|confirmed|"
+          r"approve|approved|send it|proceed|affirmative|absolutely|of course|correct|y|please|thanks|thank you)")
+YES_RE = re.compile(r"^\W*" + _YES_W + r"(?:[\s,.!]+" + _YES_W + r")*\W*$", re.I)
 NO_RE = re.compile(r"^\W*(no|nope|nah|not now|not yet|cancel|stop|don'?t|do not|deny|denied|abort|negative|n)\b", re.I)
+NO_ANY = re.compile(r"\b(no|nope|nah|not|cancel|stop|don'?t|deny|abort|wait|hold on|never ?mind|negative)\b", re.I)
 
 
 def parse_yes_no(text):
+    """True only for a plain yes; False for a no, also inside a short answer; None: not an answer, a new request."""
     t = str(text or "").strip()
-    if NO_RE.match(t):
+    if NO_RE.match(t) or (NO_ANY.search(t) and len(t.split()) <= 6):
         return False
     if YES_RE.match(t):
         return True
@@ -1274,8 +1292,12 @@ def friendly_error(e):
     if getattr(e, "status", None) == -1:
         return "That took too long, so I stopped. Some steps may have been done; ask me to check where things stand."
     if re.search(r"usage limit|rate limit|limit reached|out of (extra )?usage|429", m, re.I):
-        reset = float((CLAUDE["limits"] or {}).get("resetsAt") or 0)
-        when = (" It resets around %s." % datetime.fromtimestamp(reset).strftime("%-I:%M %p")) if reset > time.time() else ""
+        try:
+            reset = float((CLAUDE["limits"] or {}).get("resetsAt") or 0)
+            reset = reset / 1000.0 if reset > 1e11 else reset          # milliseconds
+            when = (" It resets around %s." % datetime.fromtimestamp(reset).strftime("%-I:%M %p")) if reset > time.time() else ""
+        except Exception:
+            when = ""
         return "I've hit the usage limit on your Claude plan." + when + " Simple commands still work meanwhile."
     if re.search(r"not found|ENOENT", m) and "claude" in m:
         return "I can't find Claude Code on this Mac, so I can't think. Install it and sign in, then try again."
@@ -1437,7 +1459,7 @@ def ensure_browser():
     """Start the Playwright MCP server if it is not running. Chromium itself opens on the first browser tool call."""
     if browser_up():
         return True
-    node = next((p for p in ("/opt/homebrew/bin/node", "/usr/local/bin/node") if os.access(p, os.X_OK)), None)
+    node = next((p for p in ("/opt/homebrew/bin/node", "/usr/local/bin/node") if os.access(p, os.X_OK)), None) or login_which("node")
     if not node or not os.path.exists(BROWSER_CLI):
         return False
     log = open(os.path.expanduser("~/.orion_browser.log"), "a")
@@ -1473,7 +1495,8 @@ def browser_approve(d):
     if BEAST["on"] or (short not in BROWSER_ALWAYS_ASK and not RISKY_WEB.search(label)):
         return {"behavior": "allow"}
     sys_line(job, "browser wants to %s: %s" % (short.replace("browser_", ""), label[:120] or "(page code)"))
-    ok, why = ask_confirm(job, "browser %s %s" % (short, label[:160]))
+    ok, why = ask_confirm(job, "browser %s %s" % (short, label[:160]),
+                          detail="In ORION's browser: %s %s" % (short.replace("browser_", ""), label[:300] or "(page code)"))
     if ok:
         return {"behavior": "allow"}
     return {"behavior": "deny", "message": "DECLINED_BY_USER (%s). Do not retry this action; tell the user." % why}
@@ -1502,11 +1525,29 @@ def set_effort_pref(e):
     emit("brain", brain=dict(brain), pref=STATE["brain_pref"], effort=e)
 
 
+_WHICH = {}
+
+
+def login_which(name):
+    """Where a command is for the person's login shell: ORION starts with a bare PATH. Cached."""
+    if name not in _WHICH:
+        p = shutil.which(name)
+        if not p:
+            try:
+                r = subprocess.run(["/bin/zsh", "-lc", "command -v " + shlex.quote(name)], stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, universal_newlines=True, timeout=8)
+                p = (r.stdout.strip().splitlines() or [""])[-1]
+            except Exception:
+                p = ""
+        _WHICH[name] = p if p and os.access(p, os.X_OK) else None
+    return _WHICH[name]
+
+
 def claude_bin():
     for p in (os.path.expanduser("~/.local/bin/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
         if os.access(p, os.X_OK):
             return p
-    return None
+    return login_which("claude")
 
 
 def claude_env():
@@ -2279,7 +2320,7 @@ DEV_NEW_RE = re.compile(r"^\W*(?:hey\s+)?(?:orion[\s,]+)?(?:/dev\s+new|(?:start\
                         r"(?:session|conversation|chat))\W*$", re.I)
 DEV_UNDO_RE = re.compile(r"^\W*(?:hey\s+)?(?:orion[\s,]+)?(?:/undo|(?:undo|revert|roll ?back)\s+(?:the\s+|your\s+|that\s+|my\s+)?"
                          r"(?:last\s+)?(?:dev\s+|developer\s+|code\s+)?changes?)\W*$", re.I)
-DEV_SECRET_RE = re.compile(r"\.orion_keys|orion_tg|\.orion_beast|bridge_token|\.ssh/|\.aws/|\.gnupg|\.netrc|keychain|"
+DEV_SECRET_RE = re.compile(r"\.orion_keys|orion_tg|orion_telegram|\.orion_beast|bridge_token|\.ssh/|\.aws/|\.gnupg|\.netrc|keychain|"
                            r"find-(?:generic|internet)-password|/Cookies\b|Login Data", re.I)
 DEV_SAFE_SEG = re.compile(r"^(?:cd\s+[^<>;&|]+|(?:/usr/bin/)?python3\s+-m\s+py_compile\s+[^<>;&|]+|node\s+--check\s+[^<>;&|]+|"
                           r"plutil\s+-lint\s+[^<>;&|]+|(?:xcrun\s+)?swiftc\s+-typecheck\s+[^<>;&|]+)$")
@@ -2294,7 +2335,7 @@ RESTART_TOOL = {"name": "restart_orion", "description": "Developer mode: apply y
 DEV_NOTE = """
 
 ORION DEVELOPER MODE
-You are working on ORION's own source code from inside ORION: the user talks to you through ORION's HUD (voice or typed) or Telegram, never a terminal. Project: %(dir)s (not a git repo). Find bugs, fix them and build features the user asks for.
+You are working on ORION's own source code from inside ORION: the user talks to you through ORION's HUD (voice or typed) or Telegram, never a terminal. Project: %(dir)s (%(git)s). Find bugs, fix them and build features the user asks for.
 - Memory: DEV_MEMORY.md (contents below) holds your long-term notes about this codebase. After a meaningful change or a non-obvious discovery, update it in place (short, factual). This conversation is also resumed across requests.
 - Approvals: small edits inside the project apply at once; bigger edits, files outside the project and commands that change things wait for the user's YES. If one is declined, do not retry it: say what you wanted to do and ask. Never read or print secrets (~/.orion_keys.json, tokens, passwords).
 - Every file you change with Edit or Write is backed up first; the user can say "undo last change". Never change files with shell commands (redirects, sed -i, tee, mv, cp, rm): use Edit/Write, and Bash only for checks and reading.
@@ -2558,7 +2599,8 @@ def dev_approve(job, d):
 
 
 def dev_system_prompt():
-    out = DEV_NOTE % {"dir": ORION_DIR}
+    out = DEV_NOTE % {"dir": ORION_DIR, "git": "a git repository: never commit, push or change branches unless the user asks"
+                      if os.path.isdir(os.path.join(ORION_DIR, ".git")) else "not a git repo"}
     for label, p, cap in (("PROJECT RULES (CLAUDE.md)", os.path.join(ORION_DIR, "CLAUDE.md"), 3000),
                           ("DEV_MEMORY.md", DEV_MEMORY, 16000)):
         try:
@@ -2822,7 +2864,15 @@ def exec_tool(job, name, a):
     q = needs_confirm(name, a)
     if q:
         sys_line(job, "asking permission")
-        ok, why = ask_confirm(job, q)
+        if name == "send_text":
+            detail = "Message to %s: %s" % (a.get("to"), str(a.get("message") or "")[:400])
+        elif name == "send_email":
+            detail = "E-mail to %s, subject: %s\n%s" % (a.get("to"), a.get("subject"), str(a.get("body") or "")[:400])
+        elif name == "call_person":
+            detail = "FaceTime audio call to %s" % a.get("to")
+        else:
+            detail = q[:1 ].upper() + q[1:]
+        ok, why = ask_confirm(job, q, detail=detail)
         if not ok:
             return "DECLINED_BY_USER: the user did not approve (%s). Nothing was done. Do not retry." % why
     try:

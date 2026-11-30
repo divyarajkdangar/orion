@@ -227,6 +227,21 @@ def _osa(script, timeout=8):
     return _sh(["/usr/bin/osascript", "-e", script], timeout)
 
 
+def hud_browser():
+    """The browser that runs ORION's own window (orion_hud.sh starts it with its own profile), if that window is open."""
+    try:
+        pids = subprocess.run(["pgrep", "-f", "--", "--user-data-dir=" + os.path.expanduser("~/.orion_hud_profile")],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=3).stdout.split()
+        if not pids:
+            return None
+        exe = subprocess.run(["ps", "-o", "comm=", "-p", pids[0]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=3).stdout.strip()
+        m = re.search(r"/([^/]+)\.app/Contents/MacOS/", exe)
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
+
 def running_apps():
     out, _, rc = _osa('tell application "System Events" to get name of (processes where background only is false)')
     return [x.strip() for x in out.split(",") if x.strip()] if rc == 0 else []
@@ -495,6 +510,11 @@ class Fast(object):
             r = self.api.route_scroll({"direction": m.group(1), "amount": amt})
             return "" if r.get("ok") else None
         txt = ty.group(1).strip()
+        q = re.match(r'^["\u201c\'](.+)["\u201d\']$', txt)
+        if q:
+            txt = q.group(1)                 # type "exactly this"
+        elif len(txt.split()) > 6:
+            return None                      # "type a short email to my landlord saying..." is a request for Claude
         if len(txt) > 120:
             return None
         r = self.api.route_type({"text": txt})
@@ -684,10 +704,14 @@ class Fast(object):
                     return None
                 apps.append(app)
             run = [r.lower() for r in running_apps()]
+            hud = (hud_browser() or "").lower()
             done, missing = [], []
             for app in apps:
                 if app["name"].lower() in ("finder", "orion"):
                     return None
+                if hud and app["name"].lower() == hud:
+                    return ("My own window runs in %s, so I won't quit it: that would close me too. "
+                            "Close its other windows instead." % app["name"])
                 if app["name"].lower() not in run:
                     missing.append(app["name"])
                     continue

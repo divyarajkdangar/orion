@@ -894,6 +894,9 @@ if __name__ == "__main__":
     except Exception as e:
         if os.environ.get("HF_HUB_OFFLINE") == "1":
             log("offline load failed (%s): fetching the models" % str(e)[:120])
+            # huggingface_hub reads HF_HUB_OFFLINE once, when it is imported, and the speech packages keep their own
+            # references to its functions: only a fresh process really goes online (same process id for the bridge)
+            os.execve(sys.executable, [sys.executable] + sys.argv, dict(os.environ, HF_HUB_OFFLINE="0"))
         os.environ["HF_HUB_OFFLINE"] = "0"
         for k in list(sys.modules):
             if k.startswith(("huggingface_hub", "mlx_whisper")):

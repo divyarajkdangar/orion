@@ -32,7 +32,7 @@ else
 fi
 # the launcher app, built here from orion_launcher.applescript (no prebuilt app in the download)
 if [ ! -d "$APPDIR/orion.app" ]; then
-  if /usr/bin/osacompile -o "$APPDIR/orion.app" "$APPDIR/orion_launcher.applescript"; then
+  if /usr/bin/osacompile -o "$APPDIR/orion.app" "$APPDIR/orion_launcher.applescript" >/dev/null 2>&1; then
     PL="$APPDIR/orion.app/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.apple.automator.orion" "$PL" 2>/dev/null \
       || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.apple.automator.orion" "$PL"
@@ -174,6 +174,6 @@ echo ""
 echo "=============================================="
 echo " REMINDERS"
 echo "  · start ORION any time by opening orion.app"
-echo "  · health check:   curl -s http://127.0.0.1:8765/selftest"
+echo "  · health check:   curl -s -X POST http://127.0.0.1:8765/selftest"
 echo "  · ORION's secrets live in ~/.orion_keys.json (owner-only)"
 echo "=============================================="

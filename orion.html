@@ -486,7 +486,7 @@ speakFeed.buf={};
 function speakEnd(id){ if(S.voice) vsend({type:'tts_end',id}); else if(speakFeed.buf[id]){ fallbackSay(speakFeed.buf[id]); delete speakFeed.buf[id]; } }
 function sayNow(text){ if(!text) return null; const id='say'+(++sayN); speakFeed(id,text); speakEnd(id); return id; }
 function hush(){                   // stop talking now
-  capFreeze(); speaking.clear(); vsend({type:'tts_cancel'}); flushAudio(); try{ speechSynthesis.cancel(); }catch(e){}
+  capFreeze(); speaking.clear(); speakFeed.buf={}; vsend({type:'tts_cancel'}); flushAudio(); try{ speechSynthesis.cancel(); }catch(e){}
 }
 function onVoice(d){
   switch(d.type){
@@ -542,12 +542,15 @@ async function micOpen(){
   try{ await micOpen2(); } finally{ micOpen.busy=false; clearTimeout(micWaitT); }
 }
 async function micOpen2(){
+  let got;
   try{
-    micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:'all',noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    got=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:'all',noiseSuppression:true,autoGainControl:true,channelCount:1}});
   }catch(e1){
-    try{ micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }
-    catch(e){ S.micOk=false; S.err=e.name==='NotAllowedError'?'The microphone is blocked. Allow it for this window in the browser, or type.':'No microphone found. You can type.'; note('mic failed',e.name); setStatus(); return; }
+    try{ got=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }
+    catch(e){ if(micStream) return; S.micOk=false; S.err=e.name==='NotAllowedError'?'The microphone is blocked. Allow Brave or Chrome in System Settings, Privacy and Security, Microphone, then click the mic button. Or type.':'No microphone found. You can type.'; note('mic failed',e.name); setStatus(); return; }
   }
+  if(micStream||S.muted){ try{ got.getTracks().forEach(t=>t.stop()); }catch(e){} return; }   // another request won, or muted meanwhile
+  micStream=got;
   try{
     micCtx=new AudioContext({sampleRate:16000,latencyHint:'interactive'});
     await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'})));
@@ -624,7 +627,7 @@ async function setCamera(on,why){
     await post('/agent_camera',{mode:true},5000).catch(()=>{});
     note('camera on',s.getVideoTracks()[0].label||''); toast('The camera is on. Hold something up and ask about it.',6000);
   }catch(e){
-    const msg=e&&e.name==='NotAllowedError'?'The camera is blocked. Allow Orion under Camera in System Settings, Privacy and Security.'
+    const msg=e&&e.name==='NotAllowedError'?'The camera is blocked. Allow Brave or Chrome under Camera in System Settings, Privacy and Security.'
       :(e&&(e.name==='NotFoundError'||e.name==='OverconstrainedError')?'No camera was found on this Mac.':'The camera could not start: '+((e&&e.message)||e));
     note('camera failed',(e&&e.name)||''); toast(msg,9000); sayNow(msg);
   }
@@ -679,10 +682,10 @@ let seq=-1;
 async function eventLoop(){
   while(true){
     try{
-      if(seq<0){ const st=await post('/agent_status',{},6000); seq=st.seq||0; S.bridge=true; applyStatus(st); }
+      if(seq<0){ const st=await post('/agent_status',{},6000); seq=st.seq||0; S.bridge=true; if(!st.busy&&!st.confirm) S.thinking=0; applyStatus(st); }
       const r=await post('/agent_events',{since:seq,wait:20},27000);
       if(!S.bridge){ S.bridge=true; setStatus(); refresh(); }
-      if(typeof r.seq==='number'&&r.seq<seq){ seq=0; continue; }          // the bridge restarted
+      if(typeof r.seq==='number'&&r.seq<seq){ seq=-1; continue; }         // the bridge restarted: fetch its state again
       for(const e of (r.events||[])){ seq=Math.max(seq,e.seq); try{ onEvent(e); }catch(err){ note('event error',err.message); } }
     }catch(e){ if(S.bridge){ S.bridge=false; setStatus(); } await wait(1500); }
   }
@@ -707,7 +710,7 @@ function onEvent(e){
       if(e.bg){ if(S.bg&&S.bg.id===e.job){ S.bg=null; showTask(); } if(!e.silent&&e.text){ announce(e.text); } break; }
       if(mine||e.source!=='hud') S.thinking=Math.max(0,S.thinking-1);
       S.activity='';
-      if(e.cancelled||e.silent){ if(e.silent&&!e.merged) $('you').classList.add('gone'); if(capFor===e.job) capFreeze(); speakEnd(e.job); setStatus(); break; }
+      if(e.cancelled||e.silent){ if(e.silent&&!e.merged) $('you').classList.add('gone'); if(capFor===e.job) capFreeze(); delete speakFeed.buf[e.job]; speakEnd(e.job); setStatus(); break; }
       if(!e.streamed&&e.text){ if(replyJob!==e.job){ replyJob=e.job; clearOrion(); } replyText=e.text; if(e.speak) capStart(e.job); renderOrion(); if(e.speak) speakFeed(e.job,e.text); }
       if(capFor===e.job) capEnd=performance.now();
       speakEnd(e.job); setStatus(); break; }
@@ -763,7 +766,7 @@ function applyStatus(st){
   $('brainState').textContent=(f?('Fast brain: '+f.model.replace('claude-','')+(f.warm?', ready':', starting')+'. '):'')+(d?('Deep brain: '+d.model.replace('claude-','')+'. '):'')+
     'Plan usage '+Math.round(((st.claude||{}).usage||0)*100)+'%.'+((st.claude||{}).last_err?' Last problem: '+st.claude.last_err:'');
   $('voiceState').textContent=st.voice?(st.voice.up?'Voice engine running on this Mac.':(st.voice.trouble?voiceTroubleText(st.voice.trouble):(st.voice.loading?'Voice engine is loading its models.':(st.voice.err||'Voice engine is not running.')))):'';
-  $('voiceRetry').style.display=(st.voice&&!st.voice.up&&(st.voice.trouble||st.voice.err))?'':'none';
+  $('voiceRetry').style.display=(st.voice&&st.voice.installed&&!st.voice.up&&(st.voice.trouble||st.voice.err))?'':'none';
   if(st.bg&&!S.bg){ S.bg={id:st.bg.id,text:st.bg.text}; showTask(); }
   if(st.confirm&&!S.confirm) openConfirm({id:st.confirm.id,question:st.confirm.question,detail:st.confirm.detail});
   $('diag').textContent='Orion '+(st.version||'')+', '+st.tools+' tools, '+st.apps+' apps indexed.';

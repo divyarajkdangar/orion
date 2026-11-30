@@ -1,0 +1,1032 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ORION</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+/* ORION HUD v4.0
+   One living thing on screen: a sphere of stars driven by the real audio.
+   Muted, it unfolds into the constellation Orion. Everything else stays quiet.
+   Two voices, two typefaces: you in sans, Orion in serif. */
+:root{
+  --night:#070b14; --night-2:#0d1424; --panel:#101828; --line:rgba(188,212,255,.14);
+  --rigel:#bcd4ff; --betelgeuse:#ff8a5b; --rose:#e86a9a; --gold:#ffcf8a;
+  --text:#e8eef9; --dim:#8a96ad; --faint:#5b6680; --danger:#ff6b6b; --ok:#8fe3b0;
+  --serif:"New York",ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:system-ui,-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--night);color:var(--text);font-family:var(--sans);overflow:hidden;
+  -webkit-font-smoothing:antialiased;user-select:none}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--rigel);outline-offset:3px;border-radius:10px}
+
+/* top bar: the mark, and only the things that are switched on */
+#top{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:18px 22px;pointer-events:none}
+#mark{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-size:17px;letter-spacing:.01em;color:var(--dim)}
+#mark svg{width:34px;height:14px}
+#flags{display:flex;gap:8px;pointer-events:auto}
+.flag{display:none;align-items:center;gap:7px;padding:6px 11px 6px 9px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;color:var(--text);background:rgba(13,20,36,.72)}
+.flag.on{display:flex}
+.flag svg{width:14px;height:14px}
+#cam{position:fixed;left:22px;bottom:26px;width:212px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#05080f;display:none;z-index:20;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+#cam.on{display:block}
+#cam video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1);background:#05080f}
+#cam .camBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px 7px 11px;font-size:12.5px;color:var(--text)}
+#cam .camBar span{display:flex;align-items:center;gap:7px}
+#cam .camBar i{width:7px;height:7px;border-radius:50%;background:#8fe3b0}
+#cam .camBar button{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.key.lit{color:var(--text);border-color:var(--line);background:rgba(188,212,255,.10)}
+@media (max-width:820px){#cam{width:150px;bottom:100px}}
+.flag.warm{border-color:rgba(255,138,91,.5);color:var(--gold)}
+
+/* the stage: status word and the two voices */
+#stage{position:fixed;left:0;right:0;top:60%;display:flex;flex-direction:column;align-items:center;padding:0 24px;pointer-events:none}
+#status{font-size:13px;color:var(--dim);letter-spacing:.02em;min-height:18px;transition:color .3s;max-width:62ch;text-align:center;line-height:1.5}
+#activity{font-size:12.5px;color:var(--faint);min-height:17px;margin-top:3px}
+#you{margin-top:16px;max-width:60ch;text-align:center;font-size:15px;line-height:1.45;color:var(--dim);min-height:22px;transition:opacity .4s}
+#orion{margin-top:8px;max-width:38ch;text-align:center;font-family:var(--serif);font-size:25px;line-height:1.38;color:var(--text);
+  max-height:4.2em;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;transition:opacity .6s;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 1.3em);mask-image:linear-gradient(to bottom,transparent 0,#000 1.3em)}
+#orion.short{-webkit-mask-image:none;mask-image:none}
+#orion .lead{color:var(--dim)}
+.gone{opacity:0}
+
+/* background task */
+#task{position:fixed;left:50%;transform:translateX(-50%);bottom:112px;display:none;align-items:center;gap:10px;padding:8px 8px 8px 14px;
+  border:1px solid var(--line);border-radius:999px;background:rgba(13,20,36,.8);font-size:13px;color:var(--dim);max-width:min(560px,86vw)}
+#task.on{display:flex}
+#task b{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#task .pulse{width:7px;height:7px;border-radius:50%;background:var(--rose);animation:pulse 1.6s ease-in-out infinite;flex:none}
+#task button{padding:5px 11px;border-radius:999px;border:1px solid var(--line);font-size:12.5px;color:var(--text)}
+@keyframes pulse{50%{opacity:.25}}
+
+/* dock */
+#dock{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);display:flex;align-items:center;gap:14px}
+.key{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:var(--dim);border:1px solid transparent;transition:color .2s,border-color .2s,background .2s}
+.key:hover{color:var(--text);border-color:var(--line)}
+.key svg{width:20px;height:20px}
+.key.off{color:var(--faint)}
+#mic{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;background:rgba(188,212,255,.1);border:1px solid rgba(188,212,255,.35);color:var(--text);transition:background .25s,border-color .25s,transform .12s}
+#mic:hover{background:rgba(188,212,255,.16)}
+#mic:active{transform:scale(.96)}
+#mic svg{width:26px;height:26px}
+#mic.muted{background:rgba(255,107,107,.1);border-color:rgba(255,107,107,.45);color:#ffb3b3}
+#stop{visibility:hidden}
+#stop.on{visibility:visible;color:var(--text);border-color:var(--line)}
+
+/* type instead of talking */
+#typebar{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);width:min(560px,86vw);display:none}
+#typebar.on{display:block}
+#typebar input{width:100%;padding:13px 18px;border-radius:999px;border:1px solid var(--line);background:rgba(13,20,36,.92);color:var(--text);font:15px var(--sans);outline:none;user-select:text}
+#typebar input:focus{border-color:rgba(188,212,255,.5)}
+
+/* yes / no */
+#confirm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,88vw);display:none;padding:22px 24px;border-radius:18px;
+  background:var(--panel);border:1px solid rgba(255,207,138,.4);box-shadow:0 30px 80px rgba(0,0,0,.6);z-index:20}
+#confirm.on{display:block}
+#confirm h2{margin:0 0 6px;font:500 19px/1.3 var(--serif)}
+#confirm pre{margin:10px 0 0;padding:11px 13px;border-radius:10px;background:rgba(0,0,0,.35);font:12.5px/1.5 ui-monospace,Menlo,monospace;color:var(--dim);white-space:pre-wrap;word-break:break-word;max-height:38vh;overflow:auto;user-select:text}
+#confirm .row{display:flex;gap:10px;margin-top:18px}
+.btn{flex:1;padding:11px 16px;border-radius:12px;border:1px solid var(--line);font-size:14.5px;color:var(--text);text-align:center}
+.btn:hover{background:rgba(188,212,255,.07)}
+.btn.go{background:rgba(255,207,138,.14);border-color:rgba(255,207,138,.5);color:var(--gold)}
+#confirm small{display:block;margin-top:11px;color:var(--faint);font-size:12.5px}
+
+/* settings sheet */
+#sheet{position:fixed;top:0;right:0;bottom:0;width:min(400px,100vw);background:var(--panel);border-left:1px solid var(--line);transform:translateX(102%);transition:transform .28s cubic-bezier(.2,.8,.2,1);overflow-y:auto;z-index:30;padding:22px 22px 30px;user-select:text}
+#sheet.on{transform:none}
+#sheet h1{margin:0;font:500 21px var(--serif)}
+#sheet .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+#sheet section{padding:18px 0;border-bottom:1px solid var(--line)}
+#sheet section:last-child{border-bottom:0}
+#sheet h2{margin:0 0 12px;font:600 13.5px var(--sans);color:var(--dim)}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:7px 0;font-size:14.5px}
+.opt p{margin:3px 0 0;font-size:12.5px;line-height:1.45;color:var(--faint)}
+.sw{flex:none;width:42px;height:25px;border-radius:999px;background:rgba(138,150,173,.28);position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw[aria-checked=true]{background:#5b8def}
+.sw[aria-checked=true]::after{transform:translateX(17px)}
+select,.field{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.28);color:var(--text);font:14px var(--sans)}
+.mini{padding:8px 13px;border-radius:10px;border:1px solid var(--line);font-size:13.5px;color:var(--text);white-space:nowrap}
+.mini:hover{background:rgba(188,212,255,.07)}
+.note{font-size:12.5px;line-height:1.5;color:var(--faint);margin:8px 0 0}
+.note code{font:12px ui-monospace,Menlo,monospace;color:var(--dim);background:rgba(0,0,0,.3);padding:2px 5px;border-radius:5px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:7px}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--danger)}.dot.wait{background:var(--gold)}
+#facts{margin-top:10px;max-height:240px;overflow:auto}
+.fact{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.4}
+.fact b{font-weight:600;color:var(--dim);flex:none;max-width:42%;word-break:break-word}
+.fact span{flex:1;word-break:break-word}
+.fact button{color:var(--faint);font-size:12px}
+.fact button:hover{color:var(--danger)}
+.pair{display:flex;gap:8px;margin-top:8px}
+#tgGuide{margin:14px 0 4px;padding-left:20px;font-size:13.5px;line-height:1.55;color:var(--dim)}
+#tgGuide li{margin:0 0 12px;padding-left:4px}
+#tgGuide li.now{color:var(--text)} #tgGuide li.done{color:var(--faint)} #tgGuide li.later{opacity:.45}
+#tgGuide b{color:var(--text)} #tgGuide li.done b,#tgGuide li.later b{color:inherit}
+#tgGuide code{font:12.5px ui-monospace,Menlo,monospace;background:rgba(0,0,0,.3);padding:2px 6px;border-radius:5px}
+#tgGuide a{color:var(--rigel)}
+#tgCode{font:600 26px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.16em;color:var(--text);margin:8px 0 6px;user-select:all}
+#tgErr{display:block;color:var(--danger);font-size:12.5px;margin-top:6px}
+kbd{font:12px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--dim)}
+
+#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);padding:10px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:13.5px;display:none;z-index:40;max-width:86vw}
+#toast.on{display:block}
+#wake{position:fixed;inset:0;display:none;place-items:end center;padding-bottom:170px;font-size:14px;color:var(--dim);z-index:10}
+#wake.on{display:grid}
+#locked{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:30px;background:var(--night);z-index:99}
+#locked.on{display:grid}
+#locked h1{font:500 28px var(--serif);margin:0 0 10px}
+#locked p{color:var(--dim);max-width:46ch;line-height:1.6;margin:0 auto}
+@media (max-height:640px){#orion{font-size:20px}#you{margin-top:8px}}
+@media (prefers-reduced-motion:reduce){#sheet{transition:none}#task .pulse{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<div id="top">
+  <div id="mark" title="ORION">
+    <svg viewBox="0 0 34 14" aria-hidden="true"><circle cx="4" cy="10" r="2.1" fill="#bcd4ff"/><circle cx="17" cy="7" r="2.3" fill="#e8eef9"/><circle cx="30" cy="4" r="2.1" fill="#bcd4ff"/></svg>
+    <span>Orion</span>
+  </div>
+  <div id="flags">
+    <div class="flag" id="fWatch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Watching your screen</span></div>
+    <div class="flag" id="fCam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h8A2.5 2.5 0 0 1 16 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 3 15.5z"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>Camera is on</span></div>
+    <div class="flag warm" id="fBeast"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span>Beast mode</span></div>
+    <div class="flag" id="fDev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg><span>Developer mode</span></div>
+    <div class="flag" id="fMini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="9" width="18" height="7" rx="2"/><path d="M7 19h10"/></svg><span>Mac mini</span></div>
+  </div>
+</div>
+
+<div id="stage">
+  <div id="status" aria-live="polite">Starting</div>
+  <div id="activity"></div>
+  <div id="you" class="gone"></div>
+  <div id="orion" class="gone short" aria-live="polite"><div id="orionText"></div></div>
+</div>
+
+<div id="task"><span class="pulse"></span><span>Working in the background:</span><b id="taskText"></b><button id="taskStop">Cancel</button></div>
+<div id="cam" aria-label="What the camera sees"><video id="camView" autoplay muted playsinline></video><div class="camBar"><span><i></i>Camera is on</span><button id="camOff">Turn off</button></div></div>
+<div id="typebar"><input id="typed" type="text" placeholder="Type a message and press Return" autocomplete="off" spellcheck="false"></div>
+
+<div id="dock">
+  <button class="key" id="kType" title="Type instead (T)" aria-label="Type a message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/></svg></button>
+  <button class="key" id="kSpeak" title="Spoken replies on or off" aria-label="Spoken replies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 9.5h3l4.5-4v13l-4.5-4H4z"/><path id="spkWaves" d="M15 9a4 4 0 0 1 0 6M17.6 6.5a7.5 7.5 0 0 1 0 11"/><path id="spkX" style="display:none" d="m15.5 9.5 5 5m0-5-5 5"/></svg></button>
+  <button class="key" id="kCam" style="display:none" title="Camera on or off (C). It is off until you press this." aria-label="Camera" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h8A2.5 2.5 0 0 1 16 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 3 15.5z"/><path d="m16 10.5 5-3v9l-5-3"/></svg></button>
+  <button id="mic" title="Mute or unmute (Space)" aria-label="Mute microphone" aria-pressed="false">
+    <svg id="micOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+    <svg id="micOff" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 9V6a3 3 0 0 1 5.6-1.5M15 10.5V11a3 3 0 0 1-4.6 2.5M5.5 11.5a6.5 6.5 0 0 0 10.2 5.3M18.5 11.5c0 1-.2 1.9-.6 2.8M12 18v3M4 4l16 16"/></svg>
+  </button>
+  <button class="key" id="stop" title="Stop (Esc)" aria-label="Stop"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+  <button class="key" id="kMore" title="Settings (S)" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h8M16 17h4"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg></button>
+</div>
+
+<div id="confirm" role="dialog" aria-modal="true" aria-labelledby="cQ">
+  <h2 id="cQ">Should I do this?</h2>
+  <pre id="cDetail"></pre>
+  <div class="row"><button class="btn" id="cNo">No</button><button class="btn go" id="cYes">Yes, do it</button></div>
+  <small>Or just say yes or no. No answer in two minutes counts as no.</small>
+</div>
+
+<aside id="sheet" aria-label="Settings">
+  <div class="head"><h1>Settings</h1><button class="key" id="sheetClose" aria-label="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+
+  <section>
+    <h2>Voice</h2>
+    <div class="pair"><select id="voiceSel" aria-label="Voice"></select><button class="mini" id="voiceTry">Play sample</button></div>
+    <div class="opt" style="margin-top:10px"><div>Interrupt by talking<p>Start speaking and Orion stops to listen. Turn off if it interrupts itself on loud speakers.</p></div><button class="sw" id="swBarge" role="switch" aria-checked="true" aria-label="Interrupt by talking"></button></div>
+    <div class="opt"><div>Hearing<p id="sttNote">Fast suits most voices. Accent-tolerant hears accents and names better, is a little slower, and downloads 1.6 GB the first time.</p></div><select id="sttSel" style="width:auto" aria-label="Speech recognition"><option value="parakeet-v2">Fast</option><option value="whisper">Accent-tolerant</option></select></div>
+    <p class="note" id="voiceState"></p>
+    <div class="pair" id="voiceFix"><button class="mini" id="voiceRetry" style="display:none">Download now</button><button class="mini" id="voiceLog">Show the voice log</button></div>
+  </section>
+
+  <section>
+    <h2>Modes</h2>
+    <div class="opt"><div>Watch my screen<p>Orion sees your screen with each request for 30 minutes.</p></div><button class="sw" id="swWatch" role="switch" aria-checked="false" aria-label="Watch my screen"></button></div>
+    <div class="opt" id="camOpt" style="display:none"><div>Camera<p>Off until you switch it on. While it is on, Orion sees what the camera sees with each request. Nothing is saved.</p></div><button class="sw" id="swCam" role="switch" aria-checked="false" aria-label="Camera"></button></div>
+    <div class="opt"><div>Beast mode<p>No yes or no questions before risky actions. Needs your code.</p></div><button class="sw" id="swBeast" role="switch" aria-checked="false" aria-label="Beast mode"></button></div>
+    <div class="pair" id="beastRow" style="display:none"><input class="field" id="beastCode" type="password" inputmode="numeric" placeholder="Beast mode code" autocomplete="off"><button class="mini" id="beastGo">Unlock</button></div>
+    <p class="note" id="beastMsg"></p>
+    <div class="opt"><div>Developer mode<p>Orion works on its own code. Small changes apply at once, bigger ones ask first.</p></div><button class="sw" id="swDev" role="switch" aria-checked="false" aria-label="Developer mode"></button></div>
+  </section>
+
+  <section>
+    <h2>Brain</h2>
+    <select id="brainSel" aria-label="Brain"><option value="auto">Automatic: fast answers, deep thinking when needed</option><option value="fast">Always the fast brain</option><option value="deep">Always the deep brain (slower)</option><option value="max">Always the strongest model (slowest)</option></select>
+    <p class="note" id="brainState"></p>
+  </section>
+
+  <section>
+    <h2>Mac mini</h2>
+    <div id="miniState" style="font-size:14.5px"><span class="dot"></span>Checking</div>
+    <p class="note" id="miniNote"></p>
+  </section>
+
+  <section>
+    <h2>Memory</h2>
+    <div id="memCount" style="font-size:14.5px">Loading</div>
+    <div class="pair"><input class="field" id="memKey" placeholder="What" autocomplete="off"><input class="field" id="memVal" placeholder="Value" autocomplete="off"><button class="mini" id="memAdd">Remember</button></div>
+    <div id="facts"></div>
+  </section>
+
+  <section>
+    <h2>Telegram</h2>
+    <div id="tgState" style="font-size:14.5px">Checking</div>
+    <p class="note" id="tgWhy">Optional. Talk to Orion from your phone while you are away from this Mac.</p>
+    <button class="mini" id="tgStart" style="margin-top:10px;display:none">Set up Telegram</button>
+    <ol id="tgGuide" style="display:none">
+      <li id="tgS1"><b>Make a bot.</b> In Telegram, open a chat with <b>@BotFather</b> and send <code>/newbot</code>. It asks for a name, then for a user name that ends in "bot".</li>
+      <li id="tgS2"><b>Paste its token.</b> BotFather answers with a long token. Copy all of it and paste it here.
+        <div class="pair"><input class="field" id="tgToken" type="password" placeholder="Token from BotFather" autocomplete="off"><button class="mini" id="tgSave">Connect</button></div>
+        <span id="tgErr"></span></li>
+      <li id="tgS3"><b>Claim the bot.</b> <a id="tgLink" target="_blank" rel="noopener">Open your bot in Telegram</a>, press Start, and send it this code:
+        <div id="tgCode">------</div>
+        <span>The chat that sends the code becomes the only one Orion obeys. The code changes after 15 minutes.</span></li>
+      <li id="tgS4"><b>Done.</b> <span id="tgDone">Send your bot a message, for example "what time is it".</span></li>
+    </ol>
+    <p class="note" id="tgNote">Messages and replies pass through Telegram. The connected chat can make Orion act on this Mac with the same access you have here, also while you are away.</p>
+    <button class="mini" id="tgOff" style="margin-top:10px;display:none">Disconnect Telegram</button>
+  </section>
+
+  <section>
+    <h2>Keys</h2>
+    <p class="note" style="line-height:2"><kbd>Space</kbd> mute or unmute &nbsp; <kbd>Esc</kbd> stop &nbsp; <kbd>T</kbd> type &nbsp; <kbd>S</kbd> settings</p>
+    <p class="note" id="diag"></p>
+  </section>
+</aside>
+
+<div id="toast" role="status"></div>
+<div id="wake">Click anywhere or press a key to start</div>
+<div id="locked"><div><h1>Orion is locked</h1><p>This page was opened without its key. Open <b>orion.app</b> instead: it starts Orion with the right link.</p></div></div>
+
+<script>
+"use strict";
+/* ==========================================================
+   ORION HUD v4.0 - the face. The brain lives in the bridge
+   (orion_agent.py), the ears and voice in orion_voice.py.
+   This page: microphone in, audio out, captions, the orb,
+   yes/no prompts and settings.
+   ========================================================== */
+const BOOT=(()=>{try{return JSON.parse(document.getElementById('orion-boot').textContent)}catch(e){return {}}})();
+const BRIDGE=location.origin, GATE=BOOT.gate||'', VOICE_URL='ws://127.0.0.1:'+(BOOT.voice||8766), VKEY=BOOT.vkey||'';
+const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const store={get:(k,d)=>{try{const v=localStorage.getItem('orion4_'+k);return v===null?d:JSON.parse(v)}catch(e){return d}},
+             set:(k,v)=>{try{localStorage.setItem('orion4_'+k,JSON.stringify(v))}catch(e){}}};
+const S={                       // everything the orb and the dock need to know
+  muted:/[#&,]muted\b/.test(location.hash), speakOn:store.get('speak',true), bargeOn:store.get('barge',true),
+  hearing:false, thinking:0, speaking:false, paused:false, confirm:null, bridge:false, voice:false, micOk:false,
+  bg:null, lastTurn:null, err:''
+};
+window.ORION={S, log:[], fakeMic(){ S.micOk=true; S.err=''; setStatus(); }, injectMic(buf){ if(!S.muted&&ws&&ws.readyState===1&&ws.ok&&S.voice) ws.send(buf); }};
+const note=(...a)=>{ORION.log.push([Date.now(),a.join(' ')]); if(ORION.log.length>400) ORION.log.shift();};
+
+if(!GATE){ $('locked').classList.add('on'); throw new Error('ORION locked'); }
+
+/* ---------------- bridge ---------------- */
+async function post(path,data={},timeout=30000){
+  const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),timeout);
+  try{
+    const r=await fetch(BRIDGE+path,{method:'POST',signal:ctl.signal,headers:{'content-type':'application/json','x-orion-code':GATE},body:JSON.stringify(data)});
+    if(!r.ok) throw new Error('bridge '+r.status);
+    return await r.json();
+  } finally{ clearTimeout(t); }
+}
+
+/* ---------------- captions ---------------- */
+let fadeT=null, leadText='', replyText='', replyJob=null;
+function voiceTroubleText(t){      // why the voice engine could not get its models, and when it tries again
+  const n=+t.next_in||0, when=n<=5?'now':(n<90?'in '+n+' seconds':'in '+Math.round(n/60)+' minutes');
+  return (t.why||'The speech models could not be loaded.')+' Trying again '+when+'.';
+}
+function setStatus(){
+  let s='Listening', a='';
+  if(!S.bridge) s='Orion is offline. Open orion.app to start it.';
+  else if(S.confirm) s='Waiting for your yes or no';
+  else if(S.muted&&!MUTE_MIC_ONLY) s='Muted';
+  else if(S.paused) s='Go ahead';
+  else if(S.hearing) s='Listening';
+  else if(S.speaking) s='Speaking';
+  else if(S.thinking>0) s='Thinking';
+  else if(!S.voice&&S.voiceTrouble) s=voiceTroubleText(S.voiceTrouble)+' You can type meanwhile.';
+  else if(!S.voice) s=S.voiceLoading?(S.voiceFirst?'Downloading the speech models. This happens once and can take a few minutes.':'Voice is starting'):'Voice is unavailable. You can type. Settings, Voice says why.';
+  else if(!S.micOk) s=S.err||'Waiting for the microphone';
+  if(S.muted&&MUTE_MIC_ONLY&&S.bridge&&!S.confirm&&S.voice){        // the microphone is off, Orion is not: say what it is doing as well
+    s=(S.speaking?'Speaking. ':(S.thinking>0?'Thinking. ':''))+'Your mic is off'+((S.speaking||S.thinking>0)?'.':'. Press Space to talk.'); }
+  if(S.thinking>0||S.speaking) a=S.activity||'';
+  $('status').textContent=s; $('activity').textContent=a; report();
+  $('stop').classList.toggle('on', S.thinking>0||S.speaking||S.paused);
+}
+let hudSent='';
+function report(){              // tell the bridge how the HUD is doing (shown by self test and the menu bar)
+  const h={mic:S.micOk,muted:S.muted,voice:S.voice,speak:S.speakOn,err:S.err||'',played:S.played||0,audio:out?out.state:'none',log:ORION.log.slice(-3).map(l=>l[1])}, k=JSON.stringify(h);
+  if(k===hudSent||!S.bridge) return; hudSent=k; post('/agent_hud',{hud:h},5000).catch(()=>{ hudSent=''; });
+}
+setInterval(()=>{ hudSent=''; report(); },10000);
+function showYou(t,final){ const el=$('you'); el.textContent=t; el.classList.remove('gone'); el.style.color=final?'':'var(--faint)'; keepCaptions(); }
+/* Captions in step with the voice. With CAPTION_SYNC on, Orion's words appear as they are spoken instead of all at
+   once, ahead of the voice. The audio queue knows when every sentence starts and ends, so the caption follows the
+   speakers. If no audio shows up for a reply (speaker off, voice engine down), the text is simply shown.
+   On in both builds since 2026-11-27; false brings back captions that run ahead of the voice. */
+const CAPTION_SYNC=true;
+/* The camera (below, CAMERA section): a camera button in the dock. False hides it. */
+const CAMERA=true;
+/* "Hey Ryan" at the start of a sentence is read as "Hey Orion": the recogniser often hears the name that way. */
+const NAME_FIX=true;
+/* Mute switches the person's microphone off and nothing else: Orion keeps working and keeps talking, and "mute me"
+   works by voice. (Until 2026-11-26 mute also cut off the voice and cancelled the request; false brings that back.) */
+const MUTE_MIC_ONLY=true;
+let capFor=null, capWait=0, capShown=null, capEnd=0, capLast=0, saidOver=false;
+function capStart(id){ if(!CAPTION_SYNC||!S.speakOn||!S.voice||!id) return; if(capFor!==id){ capFor=id; capWait=performance.now()+2500; capShown=null; capEnd=0; capLast=0; } }
+function capStop(){ capFor=null; capShown=null; }
+function capFreeze(){ if(!capFor) return; const s=spoken(capFor); replyText=(s===null?(capShown||''):s); leadText=''; capStop(); renderOrion(); }   // cut off: keep what was said
+function spoken(id){              // this reply's words that have reached the speakers, a touch ahead of the voice
+  if(!out) return null;
+  const now=out.currentTime+.1; let s='', any=false;
+  for(const c of chunks){ if(c.id!==id) continue; any=true;
+    if(c.end<=now) s+=c.text+' ';
+    else if(c.at<now){ const w=c.text.split(/\s+/); s+=w.slice(0,Math.max(1,Math.ceil(w.length*(now-c.at)/(c.end-c.at)))).join(' ')+' '; } }
+  return any?s.trim():null;
+}
+function capTick(){               // 20 times a second, from tick()
+  if(!capFor) return;
+  const s=spoken(capFor);
+  if(s===null){ if(performance.now()>=capWait){ capStop(); renderOrion(); } return; }          // no audio came: show the text
+  if(s!==capShown){ renderOrion(); return; }
+  if(capEnd&&performance.now()-Math.max(capEnd,capLast)>600&&!chunks.some(c=>c.id===capFor&&c.end>out.currentTime)){ capStop(); renderOrion(); }   // said to the end: the full text
+}
+function renderOrion(){
+  const el=$('orionText');
+  let lead=leadText, body=replyText;
+  if(capFor){ const s=spoken(capFor); if(s===null){ if(performance.now()<capWait){ lead=''; body=''; } else capStop(); } else { lead=''; body=s; capShown=s; } }
+  el.innerHTML=(lead?'<span class="lead">'+esc(lead.trim())+'</span> ':'')+esc(body.replace(/^\s+/,''));
+  $('orion').classList.remove('gone');
+  $('orion').classList.toggle('short',(lead+body).length<150);
+  keepCaptions();
+}
+function clearOrion(){ capStop(); saidOver=false; leadText=''; replyText=''; $('orionText').textContent=''; $('orion').classList.add('gone'); }
+function keepCaptions(){ clearTimeout(fadeT); fadeT=setTimeout(()=>{ if(S.speaking||S.thinking>0||S.hearing){ keepCaptions(); return; } $('you').classList.add('gone'); $('orion').classList.add('gone'); },14000); }
+function toast(t,ms=5000){ const el=$('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('on'),ms); }
+const TOOL_SAYS={open_app:'Opening an app',quit_app:'Closing an app',open_website:'Opening a page',system_command:'Running a command',take_screenshot:'Looking at the screen',
+  look_at_screen:'Looking at the screen',look_at_camera:'Looking through the camera',click_element:'Clicking',click_at:'Clicking',type_text:'Typing',press_key:'Pressing a key',run_applescript:'Working in an app',
+  play_youtube:'Finding the video',play_music:'Finding the music',send_text:'Writing the message',send_email:'Writing the email',call_person:'Starting the call',
+  write_note:'Writing a note',get_weather:'Checking the weather',search_wikipedia:'Looking it up',deep_research:'Researching',get_tech_news:'Checking the news',
+  remember:'Saving that',recall_memory:'Checking memory',system_info:'Checking the Mac',find_files:'Searching files',list_files:'Looking in the folder',read_file:'Reading the file',
+  set_reminder:'Setting a reminder',deep_task:'Handing it to the deep brain',mac_mini:'Working on the Mac mini',mac_mini_status:'Checking the Mac mini',media_control:'Controlling playback',
+  gui_flow:'Working through the steps',scroll:'Scrolling',set_volume:'Setting the volume',check_mail:'Checking mail',brief_me:'Preparing your briefing',task_status:'Checking the task',
+  ui_elements:'Reading the window',active_window:'Checking the window',save_screenshot:'Saving a screenshot',set_routine:'Scheduling it'};
+function toolLine(n,on){ n=String(n||''); const t=TOOL_SAYS[n]||(n.startsWith('browser_')?'Using the browser':'Working'); return t+(on?' on the '+on:''); }
+
+/* ==========================================================
+   AUDIO OUT - sentences arrive as PCM and are queued gaplessly.
+   Pausing is suspending the output context, so a false alarm
+   resumes at the exact sample.
+   ========================================================== */
+let out=null, outGain=null, outAn=null, nextAt=0, chunks=[], fbBuf=null;
+function outCtx(){
+  if(out) return out;
+  out=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  outGain=out.createGain(); outAn=out.createAnalyser(); outAn.fftSize=512; outAn.smoothingTimeConstant=.55;
+  const master=out.createGain(); master.gain.value=/[#&,]silent\b/.test(location.hash)?0:1;      // #silent: everything runs, nothing is heard (tests)
+  outGain.connect(outAn); outAn.connect(master); master.connect(out.destination);
+  fbBuf=new Uint8Array(outAn.frequencyBinCount);
+  return out;
+}
+function playPcm(h,pcm){
+  const ctx=outCtx(), f=new Float32Array(pcm.length);
+  for(let i=0;i<pcm.length;i++) f[i]=pcm[i]/32768;
+  const buf=ctx.createBuffer(1,f.length,h.sr||24000); buf.copyToChannel(f,0);
+  const src=ctx.createBufferSource(); src.buffer=buf; src.connect(outGain);
+  const at=Math.max(ctx.currentTime+.03,nextAt); src.start(at); nextAt=at+buf.duration;
+  if(chunks.length>60) chunks=chunks.filter(x=>!x.done||x.id===h.id);          // finished replies do not pile up
+  const c={id:h.id,text:h.text||'',at,end:nextAt,src}; chunks.push(c); if(h.id===capFor) capLast=performance.now();
+  src.onended=()=>{ c.done=true; S.played=(S.played||0)+1; };
+  if(S.lastTurn&&S.lastTurn.heardAt&&!S.lastTurn.voiceAt){ S.lastTurn.voiceAt=performance.now()+Math.max(0,(at-ctx.currentTime)*1000); showTiming(); }
+}
+function audible(){ return !!out&&out.state==='running'&&out.currentTime<nextAt-.02; }
+let sentPlaying=null;
+function tick(){                  // keeps "is Orion talking" true to the audio, also while the window is hidden
+  const playing=audible();
+  if(playing!==S.speaking){ S.speaking=playing; setStatus(); }
+  const pv=playing||S.paused;     // paused for an interruption still counts: the reply is only on hold
+  if(pv!==sentPlaying){ sentPlaying=pv; vsend({type:'playing',on:pv}); }
+  capTick();
+}
+setInterval(tick,50);
+function flushAudio(){
+  for(const c of chunks){ try{ c.src.onended=null; c.src.stop(); }catch(e){} }
+  chunks=[]; nextAt=0;
+  if(out){ outGain.gain.cancelScheduledValues(out.currentTime); outGain.gain.setValueAtTime(1,out.currentTime); if(out.state==='suspended'&&S.paused) out.resume(); }
+  S.paused=false; tick();
+}
+function duck(on){ if(!out) return; const g=outGain.gain, t=out.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(on?.22:1,t,on?.03:.12); }
+function heardSoFar(){            // what actually came out of the speakers before the user cut in (of this reply only)
+  if(!out) return '';
+  const now=out.currentTime; let s='', cur=null;
+  for(const c of chunks){ if(c.at<now) cur=c.id; }
+  for(const c of chunks){
+    if(c.id!==cur) continue;
+    if(c.end<=now) s+=c.text+' ';
+    else if(c.at<now){ const w=c.text.split(/\s+/), k=Math.floor(w.length*(now-c.at)/(c.end-c.at)); s+=w.slice(0,k).join(' ')+' '; }
+  }
+  return s.trim();
+}
+function fallbackSay(text){       // the voice engine is not up: the system voice is better than silence
+  try{ if(!S.speakOn||!window.speechSynthesis) return; const u=new SpeechSynthesisUtterance(text); const v=speechSynthesis.getVoices().find(v=>/Daniel|Google UK English Male/.test(v.name)); if(v) u.voice=v; speechSynthesis.speak(u); }catch(e){}
+}
+
+/* ==========================================================
+   VOICE ENGINE LINK - mic frames up, speech events and audio down
+   ========================================================== */
+let ws=null, voices=[], sayN=0;
+const vsend=o=>{ if(ws&&ws.readyState===1&&ws.ok) ws.send(JSON.stringify(o)); };
+function connectVoice(){
+  if(ws&&ws.readyState<2) return;
+  try{ ws=new WebSocket(VOICE_URL); }catch(e){ return; }
+  ws.binaryType='arraybuffer';
+  const sock=ws;
+  // The window and the voice engine share a key and prove it to each other without sending it (see orion_voice.py).
+  // The bridge token never goes over this socket. An older bridge gives no key: then the old greeting is used.
+  sock.onopen=()=>{ if(!VKEY){ sock.send(JSON.stringify({type:'hello',token:GATE})); sock.ok=true; return; }
+    sock.nonce=hex(crypto.getRandomValues(new Uint8Array(16))); sock.send(JSON.stringify({type:'hello',nonce:sock.nonce})); };
+  ws.onclose=()=>{ if(S.voice) note('voice link closed'); S.voice=false; setStatus(); };
+  ws.onerror=()=>{};
+  ws.onmessage=e=>{
+    if(typeof e.data!=='string'){
+      if(!sock.ok) return;
+      const dv=new DataView(e.data), n=dv.getUint32(0,true);
+      const h=JSON.parse(new TextDecoder().decode(new Uint8Array(e.data,4,n)));
+      const pcm=new Int16Array(e.data.slice(4+n));
+      if(S.speakOn&&speaking.has(h.id)) playPcm(h,pcm);
+      return;
+    }
+    const d=JSON.parse(e.data);
+    if(!sock.ok){                 // nothing is accepted from the other side until it has proved itself
+      if(d.type!=='proof'){ return; }
+      keyed(sock.nonce).then(want=>{ if(want!==d.proof){ note('the program on the voice port is not ORION: ignored'); sock.close(); return null; } return keyed(d.challenge); })
+        .then(p=>{ if(p&&sock.readyState===1){ sock.ok=true; sock.send(JSON.stringify({type:'auth',proof:p})); } }).catch(()=>sock.close());
+      return;
+    }
+    onVoice(d);
+  };
+}
+setInterval(connectVoice,1500);
+const hex=a=>[...a].map(b=>b.toString(16).padStart(2,'0')).join('');
+async function keyed(msg){ const enc=new TextEncoder(), k=await crypto.subtle.importKey('raw',enc.encode(VKEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return hex(new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(String(msg))))); }
+const speaking=new Set();          // reply ids whose audio we want to hear (cancelled ones are dropped on arrival)
+function speakStart(id){ speaking.add(id); }
+function speakFeed(id,text){ if(!S.speakOn) return; if(S.voice){ speakStart(id); vsend({type:'tts',id,text}); } else (speakFeed.buf[id]=(speakFeed.buf[id]||'')+text); }
+speakFeed.buf={};
+function speakEnd(id){ if(S.voice) vsend({type:'tts_end',id}); else if(speakFeed.buf[id]){ fallbackSay(speakFeed.buf[id]); delete speakFeed.buf[id]; } }
+function sayNow(text){ if(!text) return null; const id='say'+(++sayN); speakFeed(id,text); speakEnd(id); return id; }
+function hush(){                   // stop talking now
+  capFreeze(); speaking.clear(); vsend({type:'tts_cancel'}); flushAudio(); try{ speechSynthesis.cancel(); }catch(e){}
+}
+function onVoice(d){
+  switch(d.type){
+    case 'ready': S.voice=true; S.voiceLoading=false; sentPlaying=null; voices=d.voices||[]; fillVoices(d.voice); $('sttSel').value=d.stt==='whisper'?'whisper':'parakeet-v2';
+      vsend({type:'mute',on:S.muted}); note('voice ready',d.voice); setStatus(); break;
+    case 'speech_start':
+      if(d.playing){ if(!S.bargeOn) return; duck(true); S.ducked=true; }
+      else { S.hearing=true; if(S.lastTurn) S.lastTurn=null; showYou('…',false); }
+      setStatus(); break;
+    case 'barge_in':
+      if(!S.bargeOn) return;
+      S.paused=true; S.hearing=true; if(out&&out.state==='running') out.suspend(); tick(); showYou(d.text||'…',false); setStatus(); break;
+    case 'partial': if(S.hearing){ showYou(d.text,false); } break;
+    case 'noise':
+      S.hearing=false;
+      if(d.resume){ S.ducked=false; duck(false); if(S.paused){ S.paused=false; if(out) out.resume().then(tick); } }
+      if($('you').textContent==='…') $('you').classList.add('gone');
+      setStatus(); break;
+    case 'final': onHeard(d); break;
+    case 'config': fillVoices(d.voice); break;
+  }
+}
+async function onHeard(d){
+  S.hearing=false;
+  if(d.barge&&!S.bargeOn){ setStatus(); return; }
+  let text=String(d.text||'').trim(); if(!text){ setStatus(); return; }
+  if(NAME_FIX) text=text.replace(/^(\W*(?:he+y+o?|hi|hello|yo|ok(?:ay)?|so)[,\s]+)(?:ryan|oran|orian|o'?ryan|orien|aryan|o'?brian)\b/i,'$1Orion');   // its own name, as the recogniser tends to hear it
+  let heard;
+  if(S.paused||S.speaking){ heard=heardSoFar(); hush(); if(S.thinking>0) post('/agent_cancel',{scope:'fg'},5000).catch(()=>{}); }
+  else if(d.barge){ hush(); }
+  S.ducked=false;
+  S.lastTurn={heardAt:performance.now(),ms:d.ms};
+  await ask(text,{voice:true,heard});
+}
+
+/* ==========================================================
+   MICROPHONE - echo-cancelled, 16 kHz, 32 ms frames
+   Muting releases the microphone completely.
+   ========================================================== */
+let micCtx=null, micStream=null, micNode=null, micLevel=0;
+const WORKLET=`class OrionMic extends AudioWorkletProcessor{
+  constructor(){super();this.b=new Int16Array(512);this.n=0;}
+  process(inputs){const ch=inputs[0]&&inputs[0][0]; if(!ch) return true; let s=0;
+    for(let i=0;i<ch.length;i++){const v=Math.max(-1,Math.min(1,ch[i])); s+=v*v; this.b[this.n++]=v*32767;
+      if(this.n===512){const o=this.b.slice(0); this.port.postMessage({pcm:o.buffer},[o.buffer]); this.n=0;}}
+    this.port.postMessage({rms:Math.sqrt(s/Math.max(1,ch.length))}); return true;}}
+registerProcessor('orion-mic',OrionMic);`;
+let micWaitT=null;
+async function micOpen(){
+  if(micStream||S.muted||micOpen.busy) return;
+  micOpen.busy=true; clearTimeout(micWaitT);
+  micWaitT=setTimeout(()=>{ if(!S.micOk&&!S.muted){ S.err='Allow the microphone when the Mac asks, or type instead.'; setStatus(); } },4000);
+  try{ await micOpen2(); } finally{ micOpen.busy=false; clearTimeout(micWaitT); }
+}
+async function micOpen2(){
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:'all',noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  }catch(e1){
+    try{ micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }
+    catch(e){ S.micOk=false; S.err=e.name==='NotAllowedError'?'The microphone is blocked. Allow it for this window in the browser, or type.':'No microphone found. You can type.'; note('mic failed',e.name); setStatus(); return; }
+  }
+  try{
+    micCtx=new AudioContext({sampleRate:16000,latencyHint:'interactive'});
+    await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'})));
+    micNode=new AudioWorkletNode(micCtx,'orion-mic');
+    micNode.port.onmessage=e=>{ const d=e.data;
+      if(d.pcm){ if(!S.muted&&ws&&ws.readyState===1&&ws.ok&&S.voice) ws.send(d.pcm); }
+      else micLevel=Math.max(d.rms,micLevel*.86); };
+    const sink=micCtx.createGain(); sink.gain.value=0;
+    micCtx.createMediaStreamSource(micStream).connect(micNode); micNode.connect(sink); sink.connect(micCtx.destination);
+    S.micOk=true; S.err=''; const st=micStream.getAudioTracks()[0].getSettings(); note('mic open, echo cancellation:',String(st.echoCancellation));
+  }catch(e){ S.micOk=false; S.err='The microphone could not start: '+e.message; note('mic graph failed',e.message); }
+  setStatus();
+}
+/* The Mac holds microphone requests while the screen is locked. Ask again when the window comes back,
+   and keep asking quietly until it works. */
+function micRetry(){ if(S.muted||S.micOk||micStream) return; micOpen.busy=false; micOpen(); }
+addEventListener('focus',micRetry); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) micRetry(); });
+setInterval(micRetry,6000);
+function micClose(){
+  try{ if(micStream) micStream.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ if(micCtx) micCtx.close(); }catch(e){}
+  micStream=null; micCtx=null; micNode=null; micLevel=0; S.micOk=false;
+}
+function setMuted(on,quiet){
+  S.muted=!!on; S.hearing=false;
+  $('mic').classList.toggle('muted',S.muted); $('mic').setAttribute('aria-pressed',String(S.muted));
+  $('micOn').style.display=S.muted?'none':''; $('micOff').style.display=S.muted?'':'none';
+  vsend({type:'mute',on:S.muted});
+  if(S.muted&&MUTE_MIC_ONLY){       // mute means "stop listening to me": Orion keeps working and keeps talking
+    micClose();
+    if(S.paused||S.ducked){ S.paused=false; S.ducked=false; duck(false); if(out&&out.state==='suspended') out.resume().then(tick); }   // a reply that was on hold for an interruption carries on
+  }
+  else if(S.muted){ hush(); micClose(); if(S.thinking>0&&!quiet) post('/agent_cancel',{scope:'fg'},5000).catch(()=>{}); }
+  else micOpen();
+  setStatus();
+}
+
+/* ==========================================================
+   CAMERA - off until the person switches it on in this window
+   (the camera button, the setting, or the C key). Nothing else
+   can turn it on: not Orion, not a spoken request. While it is
+   on, the newest picture travels with each request; Orion can
+   also ask for a fresh one. Nothing is saved.
+   ========================================================== */
+var camStream=null, camBusy=false;
+function camOn(){ return !!camStream; }
+async function camOpen(){
+  const want={width:{ideal:1280},height:{ideal:720}};
+  let s=await navigator.mediaDevices.getUserMedia({video:want,audio:false});
+  try{                              // prefer the Mac's own camera over a phone or another device the Mac may offer first
+    const cur=s.getVideoTracks()[0], own=(await navigator.mediaDevices.enumerateDevices()).find(d=>d.kind==='videoinput'&&/facetime|built-in/i.test(d.label));
+    if(own&&cur&&!/facetime|built-in/i.test(cur.label)){
+      const s2=await navigator.mediaDevices.getUserMedia({video:Object.assign({deviceId:{exact:own.deviceId}},want),audio:false});
+      s.getTracks().forEach(t=>t.stop()); s=s2; }
+  }catch(e){}
+  return s;
+}
+async function setCamera(on,why){
+  if(!CAMERA||camBusy) return;
+  if(!on){
+    const was=camOn();
+    if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
+    $('camView').srcObject=null; camShow();
+    if(was) post('/agent_camera',{mode:false},5000).catch(()=>{});
+    if(why) toast(why,7000);
+    return;
+  }
+  if(camStream) return;
+  camBusy=true;
+  try{
+    const s=await camOpen(), v=$('camView');
+    camStream=s; v.srcObject=s; try{ await v.play(); }catch(e){}
+    s.getVideoTracks()[0].addEventListener('ended',()=>setCamera(false,'The camera stopped.'));
+    await post('/agent_camera',{mode:true},5000).catch(()=>{});
+    note('camera on',s.getVideoTracks()[0].label||''); toast('The camera is on. Hold something up and ask about it.',6000);
+  }catch(e){
+    const msg=e&&e.name==='NotAllowedError'?'The camera is blocked. Allow Orion under Camera in System Settings, Privacy and Security.'
+      :(e&&(e.name==='NotFoundError'||e.name==='OverconstrainedError')?'No camera was found on this Mac.':'The camera could not start: '+((e&&e.message)||e));
+    note('camera failed',(e&&e.name)||''); toast(msg,9000); sayNow(msg);
+  }
+  camBusy=false; camShow();
+}
+function camShow(){
+  const on=camOn();
+  $('cam').classList.toggle('on',on); $('fCam').classList.toggle('on',on);
+  $('kCam').classList.toggle('lit',on); $('kCam').setAttribute('aria-pressed',String(on)); sw('swCam',on);
+}
+function camFrame(){               // one picture as the camera sees it (the preview is mirrored, the picture is not)
+  const v=$('camView'); if(!camStream||!v.videoWidth) return null;
+  const k=Math.min(1,1024/v.videoWidth), c=document.createElement('canvas');
+  c.width=Math.round(v.videoWidth*k); c.height=Math.round(v.videoHeight*k);
+  try{ c.getContext('2d').drawImage(v,0,0,c.width,c.height); return c.toDataURL('image/jpeg',.82); }catch(e){ return null; }
+}
+
+/* ==========================================================
+   AGENT - send what was said, then follow the event stream
+   ========================================================== */
+const MUTE_RE=MUTE_MIC_ONLY
+  ? /^\W*(?:ok(?:ay)?[\s,]+)?(?:(?:hey\s+)?orion[\s,]*)?(?:please\s+)?(?:mute me|mute my mic(?:rophone)?|mute yourself|mute the mic(?:rophone)?|mute|go mute|stop listening|go to sleep)(?:\s+(?:till|until|while|for|so)\b.*)?\W*$/i
+  : /^\W*(?:(?:hey\s+)?orion[\s,]*)?(?:mute|mute yourself|mute the mic(?:rophone)?|go mute|stop listening|go to sleep)\W*$/i;
+const jobs={};                     // job id -> {bg}
+async function ask(text,o={}){
+  text=String(text||'').trim(); if(!text) return;
+  showYou(text,true);
+  if(S.confirm){                    // an answer to a yes/no question
+    try{ const r=await post('/agent',{text,voice:!!o.voice},8000); if(r.confirm_answered===undefined) sayNow('Sorry, was that a yes or a no?'); }catch(e){}
+    return;
+  }
+  if(MUTE_RE.test(text)){
+    if(MUTE_MIC_ONLY){ const t='Your microphone is off. I will keep working, and I can still talk. Press Space or the mic button when you want to talk to me again.';
+      clearOrion(); replyText=t; const id=sayNow(t); capStart(id); capEnd=performance.now(); renderOrion(); }
+    setMuted(true); return; }
+  clearOrion(); S.activity='';
+  S.thinking++; setStatus();
+  try{
+    const r=await post('/agent',{text,voice:!!o.voice,heard:o.heard,vision:!!o.vision,cam:(camOn()&&camFrame())||undefined},20000);
+    if(r.handled){                  // done on the spot, no AI call
+      S.thinking=Math.max(0,S.thinking-1);
+      if(r.watch) applyWatch(r.watch); if(r.dev) applyDev(r.dev);
+      if(r.text){ replyText=r.text; const id=sayNow(r.text); capStart(id); capEnd=performance.now(); renderOrion(); }
+      else if(r.stop){ hush(); }
+      if(S.lastTurn){ S.lastTurn.local=true; if(!r.text) showTiming(); }
+    } else if(!r.ok){ S.thinking=Math.max(0,S.thinking-1); replyText=r.error||'That did not go through.'; renderOrion(); }
+    else { jobs[r.job]={bg:!!r.bg,mine:true}; if(r.bg){ S.thinking=Math.max(0,S.thinking-1); } replyJob=r.bg?replyJob:r.job; }
+  }catch(e){ S.thinking=Math.max(0,S.thinking-1); replyText='I lost the connection to my bridge.'; renderOrion(); }
+  setStatus();
+}
+let seq=-1;
+async function eventLoop(){
+  while(true){
+    try{
+      if(seq<0){ const st=await post('/agent_status',{},6000); seq=st.seq||0; S.bridge=true; applyStatus(st); }
+      const r=await post('/agent_events',{since:seq,wait:20},27000);
+      if(!S.bridge){ S.bridge=true; setStatus(); refresh(); }
+      if(typeof r.seq==='number'&&r.seq<seq){ seq=0; continue; }          // the bridge restarted
+      for(const e of (r.events||[])){ seq=Math.max(seq,e.seq); try{ onEvent(e); }catch(err){ note('event error',err.message); } }
+    }catch(e){ if(S.bridge){ S.bridge=false; setStatus(); } await wait(1500); }
+  }
+}
+function onEvent(e){
+  switch(e.type){
+    case 'job':
+      if(e.source==='telegram') showYou('From Telegram: '+e.text,true);
+      else if(e.source==='routine') showYou('Routine: '+e.text,true);
+      if(e.bg){ S.bg={id:e.id,text:e.text}; showTask(); }
+      if(!jobs[e.id]) jobs[e.id]={bg:!!e.bg};
+      break;
+    case 'tool': if(e.bg){ if(S.bg) { S.bg.step=toolLine(e.name,e.on); showTask(); } } else { S.activity=toolLine(e.name,e.on); setStatus(); } break;
+    case 'delta': {
+      if(e.bg) break;
+      if(replyJob!==e.job||saidOver){ replyJob=e.job; clearOrion(); }      // a spoken notice in between does not get the reply appended to it
+      replyText+=e.text; capStart(e.job); renderOrion(); speakFeed(e.job,e.text); break; }
+    case 'round': if(!e.bg){ vsend({type:'tts_break',id:e.job}); leadText=(leadText+' '+replyText).trim(); replyText=''; renderOrion(); } break;
+    case 'say': { replyText=e.text; leadText=''; capStop(); const id=sayNow(e.text); capStart(id); capEnd=performance.now(); saidOver=true; renderOrion(); if(e.toast){ toast(e.toast,12000); toast.perm=e.why==='perm'; } break; }
+    case 'reply': {
+      const mine=jobs[e.job]&&jobs[e.job].mine; delete jobs[e.job];
+      if(e.bg){ if(S.bg&&S.bg.id===e.job){ S.bg=null; showTask(); } if(!e.silent&&e.text){ announce(e.text); } break; }
+      if(mine||e.source!=='hud') S.thinking=Math.max(0,S.thinking-1);
+      S.activity='';
+      if(e.cancelled||e.silent){ if(e.silent&&!e.merged) $('you').classList.add('gone'); if(capFor===e.job) capFreeze(); speakEnd(e.job); setStatus(); break; }
+      if(!e.streamed&&e.text){ if(replyJob!==e.job){ replyJob=e.job; clearOrion(); } replyText=e.text; if(e.speak) capStart(e.job); renderOrion(); if(e.speak) speakFeed(e.job,e.text); }
+      if(capFor===e.job) capEnd=performance.now();
+      speakEnd(e.job); setStatus(); break; }
+    case 'state': break;
+    case 'confirm': openConfirm(e); break;
+    case 'confirm_done': if(S.confirm&&S.confirm.id===e.id) closeConfirm(); break;
+    case 'reminder': toast('Reminder: '+e.text,12000); announce('Reminder: '+e.text); break;
+    case 'beast': applyBeast(e); break;
+    case 'watch': applyWatch(e); break;
+    case 'dev': applyDev(e); if(e.say) announce(e.say); break;
+    case 'mini': applyMini(e); break;
+    case 'memory': loadMemory(); break;
+    case 'brain': if(e.pref) $('brainSel').value=e.pref; break;
+    case 'camera': { const img=camFrame(); post('/agent_camera',img?{id:e.id,image:img}:{id:e.id,error:camOn()?'the camera has no picture yet':'the camera is switched off'},8000).catch(()=>{}); break; }
+    case 'perm': if(!e.on&&toast.perm){ toast.perm=false; clearTimeout(toast.t); $('toast').classList.remove('on'); } break;     // the Mac's popup is gone: so is the banner about it
+    case 'camera_mode': if(!e.on) setCamera(false); break;          // the engine can switch the camera off, never on
+    case 'reload_hud': toast('Orion was updated. Reloading.'); setTimeout(()=>location.reload(),2500); break;
+  }
+}
+const pending=[];                   // things to say once the user and Orion are both quiet
+function announce(text){ pending.push(text); }
+setInterval(()=>{ if(pending.length&&!S.hearing&&!S.speaking&&!S.paused&&S.thinking<=0){ const t=pending.shift(); clearOrion(); replyText=t; const id=sayNow(t); capStart(id); capEnd=performance.now(); renderOrion(); } },400);
+function showTask(){ $('task').classList.toggle('on',!!S.bg); if(S.bg) $('taskText').textContent=S.bg.step||S.bg.text; }
+function stopAll(){ hush(); if(S.thinking>0||S.paused) post('/agent_cancel',{scope:'fg'},5000).catch(()=>{}); S.paused=false; setStatus(); }
+
+/* ---------------- yes / no ---------------- */
+function openConfirm(e){
+  S.confirm=e; $('cQ').textContent=e.question||'Should I do this?';
+  $('cDetail').textContent=e.detail||''; $('cDetail').style.display=e.detail?'':'none';
+  $('confirm').classList.add('on'); setStatus(); hush(); sayNow(e.question||'Should I do this?');
+}
+function closeConfirm(){ S.confirm=null; $('confirm').classList.remove('on'); setStatus(); }
+async function answer(yes){ const c=S.confirm; if(!c) return; closeConfirm(); try{ await post('/agent_confirm',{id:c.id,approve:!!yes,via:'hud'},6000); }catch(e){} }
+
+/* ---------------- settings ---------------- */
+function sw(id,on){ $(id).setAttribute('aria-checked',String(!!on)); }
+function applyWatch(w){ sw('swWatch',w.on); $('fWatch').classList.toggle('on',!!w.on); }
+function applyDev(d){ sw('swDev',d.on); $('fDev').classList.toggle('on',!!d.on); }
+function applyBeast(b){ sw('swBeast',b.on); $('fBeast').classList.toggle('on',!!b.on); if(b.on){ $('beastRow').style.display='none'; $('beastMsg').textContent=''; } }
+function applyMini(m){
+  const el=$('miniState'), n=$('miniNote'); if(!m){ el.innerHTML='<span class="dot"></span>Not set up'; return; }
+  $('fMini').classList.toggle('on',!!m.online);
+  if(!m.paired){ el.innerHTML='<span class="dot wait"></span>Not paired yet'; n.innerHTML='One step, once: open Terminal and run <code>bash ~/Desktop/orion/pair_mac_mini.sh</code>. It asks for the Mac mini password one time. After that say "on the Mac mini, open Safari".'; }
+  else if(!m.online){ el.innerHTML='<span class="dot bad"></span>Paired, but not reachable'; n.textContent=m.detail||''; }
+  else { el.innerHTML='<span class="dot ok"></span>Connected'+(m.hostname?' to '+esc(m.hostname):''); n.textContent=m.bridge?'Full control: apps, typing, clicking, screenshots, commands.':'Commands, apps, files and volume work. For screen and keyboard control, open orion.app on the Mac mini.'; }
+}
+function applyStatus(st){
+  if(st.watch) applyWatch(st.watch); if(st.dev) applyDev(st.dev); if(st.beast) applyBeast(st.beast); applyMini(st.mini);
+  if(st.brain_pref) $('brainSel').value=st.brain_pref;
+  S.voiceLoading=!!(st.voice&&st.voice.loading); S.voiceFirst=!!(st.voice&&st.voice.first);
+  S.voiceTrouble=(st.voice&&st.voice.trouble)||null; S.voiceErr=(st.voice&&st.voice.err)||'';
+  const L=(st.claude||{}).lanes||{}, f=L.fast, d=L.deep;
+  $('brainState').textContent=(f?('Fast brain: '+f.model.replace('claude-','')+(f.warm?', ready':', starting')+'. '):'')+(d?('Deep brain: '+d.model.replace('claude-','')+'. '):'')+
+    'Plan usage '+Math.round(((st.claude||{}).usage||0)*100)+'%.'+((st.claude||{}).last_err?' Last problem: '+st.claude.last_err:'');
+  $('voiceState').textContent=st.voice?(st.voice.up?'Voice engine running on this Mac.':(st.voice.trouble?voiceTroubleText(st.voice.trouble):(st.voice.loading?'Voice engine is loading its models.':(st.voice.err||'Voice engine is not running.')))):'';
+  $('voiceRetry').style.display=(st.voice&&!st.voice.up&&(st.voice.trouble||st.voice.err))?'':'none';
+  if(st.bg&&!S.bg){ S.bg={id:st.bg.id,text:st.bg.text}; showTask(); }
+  if(st.confirm&&!S.confirm) openConfirm({id:st.confirm.id,question:st.confirm.question,detail:st.confirm.detail});
+  $('diag').textContent='Orion '+(st.version||'')+', '+st.tools+' tools, '+st.apps+' apps indexed.';
+  setStatus();
+}
+async function refresh(){ try{ applyStatus(await post('/agent_status',{},6000)); }catch(e){} }
+setInterval(()=>{ if($('sheet').classList.contains('on')||!S.voice) refresh(); },5000);
+function fillVoices(cur){
+  const sel=$('voiceSel'); if(!voices.length) return;
+  sel.innerHTML=voices.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.name)+'</option>').join(''); if(cur) sel.value=cur;
+}
+function showTiming(){
+  const t=S.lastTurn; if(!t||!t.heardAt) return;
+  const first=t.voiceAt?Math.round(t.voiceAt-t.heardAt):null, ms=t.ms||{};
+  $('diag').textContent='Last turn: heard you in '+((ms.wait||0)+(ms.stt||0))+' ms after you stopped'+(first!==null?', voice started '+first+' ms later':'')+(t.local?' (instant command)':'')+'.';
+}
+async function loadMemory(){
+  try{ const m=await post('/memory',{action:'get'},8000); const keys=Object.keys(m.facts||{}).filter(k=>!k.startsWith('_'));
+    $('memCount').textContent=keys.length+' facts, '+(m.insights||[]).length+' things learned over time';
+    $('facts').innerHTML=keys.map(k=>'<div class="fact"><b>'+esc(k.replace(/_/g,' '))+'</b><span>'+esc(String(m.facts[k]).slice(0,220))+'</span><button data-k="'+esc(k)+'" aria-label="Forget '+esc(k)+'">Forget</button></div>').join('');
+  }catch(e){ $('memCount').textContent='Memory is not reachable'; }
+}
+/* Telegram: one section that is both the status and a step-by-step guide. Step 1 make a bot, 2 paste its token,
+   3 send the bot the code shown here (that chat becomes the only one Orion obeys), 4 done. */
+let tgOpen=false, tgT=null;
+function tgPaint(r){
+  const has=!!r.ok, paired=has&&(r.paired||!!r.paired_chat), who=r.owner?esc(r.owner):'your chat', bot=r.bot?('@'+esc(r.bot)):'your bot';
+  $('tgState').innerHTML=paired?('<span class="dot ok"></span>Connected to '+who+(r.bot?' through '+bot:'')):(has?'<span class="dot wait"></span>'+bot+' is waiting for its code':'<span class="dot"></span>Not connected');
+  $('tgWhy').style.display=paired?'none':''; $('tgOff').style.display=has?'':'none';
+  $('tgStart').style.display=(!has&&!tgOpen)?'':'none';
+  if(has&&!paired) tgPaint.guided=true;                 // the steps stay up to show "Done" only for someone who just went through them
+  const show=tgOpen||(has&&!paired)||(paired&&tgPaint.guided); $('tgGuide').style.display=show?'':'none';
+  const step=paired?4:(has?3:(tgOpen?1:0));
+  [1,2,3,4].forEach(i=>{ $('tgS'+i).className=i<step?'done':(i===step||(step===1&&i===2)?'now':'later'); });
+  if(has&&!paired){ $('tgCode').textContent=(r.code||'------').replace(/(\d{3})(\d{3})/,'$1 $2'); if(r.bot) $('tgLink').href='https://t.me/'+encodeURIComponent(r.bot); }
+  if(paired){ $('tgDone').textContent='Connected to '+(r.owner||'your chat')+'. Send your bot a message, for example "what time is it".'; tgOpen=false; }
+  clearTimeout(tgT); if(has&&!paired&&$('sheet').classList.contains('on')) tgT=setTimeout(loadTelegram,2000);      // watch for the code arriving
+}
+async function loadTelegram(){ try{ tgPaint(await post('/telegram_status',{},6000)); }catch(e){} }
+function openSheet(on){ $('sheet').classList.toggle('on',on); if(on){ refresh(); loadMemory(); loadTelegram(); } }
+
+/* ---------------- controls ---------------- */
+$('mic').onclick=()=>setMuted(!S.muted);
+$('stop').onclick=stopAll;
+$('kMore').onclick=()=>openSheet(!$('sheet').classList.contains('on'));
+$('sheetClose').onclick=()=>openSheet(false);
+$('kType').onclick=()=>typeBar(!$('typebar').classList.contains('on'));
+$('kSpeak').onclick=()=>setSpeak(!S.speakOn);
+$('cYes').onclick=()=>answer(true); $('cNo').onclick=()=>answer(false);
+$('taskStop').onclick=()=>post('/agent_cancel',{scope:'bg'},5000).catch(()=>{});
+function setSpeak(on){ S.speakOn=!!on; if(!S.speakOn&&capFor){ capStop(); renderOrion(); } store.set('speak',S.speakOn); $('kSpeak').classList.toggle('off',!S.speakOn); $('spkWaves').style.display=S.speakOn?'':'none'; $('spkX').style.display=S.speakOn?'none':''; if(!S.speakOn) hush(); }
+function typeBar(on){ $('typebar').classList.toggle('on',on); if(on) setTimeout(()=>$('typed').focus(),30); else $('typed').blur(); }
+$('typed').addEventListener('keydown',e=>{ e.stopPropagation();
+  if(e.key==='Enter'&&e.target.value.trim()){ const v=e.target.value.trim(); e.target.value=''; if(S.speaking||S.paused){ hush(); } ask(v,{}); }
+  else if(e.key==='Escape') typeBar(false); });
+$('swBarge').onclick=()=>{ S.bargeOn=!S.bargeOn; store.set('barge',S.bargeOn); sw('swBarge',S.bargeOn); };
+$('swWatch').onclick=async()=>{ const on=$('swWatch').getAttribute('aria-checked')!=='true'; try{ const r=await post('/agent_watch',{action:on?'on':'off',via:'hud'},20000); applyWatch(r.watch); }catch(e){} };
+$('swDev').onclick=async()=>{ const on=$('swDev').getAttribute('aria-checked')!=='true'; try{ const r=await post('/agent_dev',{action:on?'on':'off',via:'hud'},10000); applyDev(r.dev); if(r.text) toast(r.text); }catch(e){} };
+$('swBeast').onclick=async()=>{ const on=$('swBeast').getAttribute('aria-checked')==='true';
+  if(on){ try{ const r=await post('/agent_beast',{action:'off'},8000); applyBeast(r.beast); }catch(e){} }
+  else { $('beastRow').style.display='flex'; $('beastCode').focus(); } };
+async function beastGo(){ const code=$('beastCode').value.trim(); if(!code) return; $('beastCode').value='';
+  try{ const r=await post('/agent_beast',{action:'on',code},20000); if(r.ok) applyBeast(r.beast); else $('beastMsg').textContent=r.error||'That code did not work.'; }catch(e){ $('beastMsg').textContent='Could not reach the bridge.'; } }
+$('beastGo').onclick=beastGo; $('beastCode').addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Enter') beastGo(); });
+$('brainSel').onchange=e=>post('/agent_status',{brain_pref:e.target.value},6000).then(applyStatus).catch(()=>{});
+$('voiceSel').onchange=e=>vsend({type:'config',voice:e.target.value});
+$('voiceTry').onclick=()=>{ hush(); setTimeout(()=>sayNow('Good evening. This is how I sound. Tell me if you would like a different voice.'),120); };
+$('sttSel').onchange=e=>{ vsend({type:'config',stt:e.target.value});
+  toast(e.target.value==='whisper'?'Switching to accent-tolerant hearing. The first time it downloads 1.6 GB: voice is back when that is done, and you can type meanwhile.':'Switching how Orion hears you. Back in a few seconds.',9000); };
+$('memAdd').onclick=async()=>{ const k=$('memKey').value.trim(), v=$('memVal').value.trim(); if(!k||!v) return; await post('/memory',{action:'set',key:k,value:v},8000).catch(()=>{}); $('memKey').value=''; $('memVal').value=''; loadMemory(); };
+$('facts').onclick=async e=>{ const k=e.target.getAttribute&&e.target.getAttribute('data-k'); if(!k) return; await post('/memory',{action:'delete',key:k},8000).catch(()=>{}); loadMemory(); };
+$('tgStart').onclick=()=>{ tgOpen=true; loadTelegram(); };
+$('tgSave').onclick=async()=>{ const t=$('tgToken').value.trim(); if(!t) return; $('tgErr').textContent='Checking the token with Telegram';
+  try{ const r=await post('/telegram_set',{token:t},25000); if(r.ok){ $('tgToken').value=''; $('tgErr').textContent=''; tgOpen=true; tgPaint(r); } else $('tgErr').textContent=r.error||'Telegram did not accept that token.'; }
+  catch(e){ $('tgErr').textContent='Could not reach Orion. Try again.'; } };
+$('tgOff').onclick=async()=>{ try{ await post('/telegram_clear',{},8000); }catch(e){} tgOpen=false; tgPaint.guided=false; loadTelegram(); };
+for(const id of ['memKey','memVal','tgToken']) $(id).addEventListener('keydown',e=>e.stopPropagation());
+addEventListener('keydown',e=>{
+  if(e.target&&/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if(e.metaKey||e.ctrlKey||e.altKey) return;
+  if(e.code==='Space'&&!e.repeat){ e.preventDefault(); setMuted(!S.muted); }
+  else if(e.key==='Escape'){ if(S.confirm) answer(false); else if($('sheet').classList.contains('on')) openSheet(false); else stopAll(); }
+  else if(e.key==='t'||e.key==='T'||e.key==='/'){ e.preventDefault(); typeBar(true); }
+  else if(e.key==='s'||e.key==='S'){ openSheet(!$('sheet').classList.contains('on')); }
+  else if((e.key==='c'||e.key==='C')&&CAMERA){ setCamera(!camOn()); }
+  else if((e.key==='y'||e.key==='Y')&&S.confirm) answer(true);
+  else if((e.key==='n'||e.key==='N')&&S.confirm) answer(false);
+});
+$('kCam').onclick=()=>setCamera(!camOn()); $('swCam').onclick=()=>setCamera(!camOn()); $('camOff').onclick=()=>setCamera(false);
+if(CAMERA){ $('kCam').style.display=''; $('camOpt').style.display=''; post('/agent_camera',{mode:false},5000).catch(()=>{}); }     // always starts off
+$('voiceRetry').onclick=async()=>{ $('voiceRetry').style.display='none'; toast('Downloading the speech models again.'); try{ await post('/agent_voice',{action:'retry'},8000); }catch(e){} };
+$('voiceLog').onclick=async()=>{ try{ const r=await post('/agent_voice',{action:'show_log'},8000); if(r&&r.ok) toast('Finder shows the voice log. You can send that file to whoever helps you.',8000); }catch(e){} };
+/* the menu bar app can ask for things too */
+setInterval(async()=>{ if(!S.bridge) return;
+  try{ const r=await post('/pulse',{action:'fetch'},5000);
+    for(const a of (r.actions||[])){
+      if(a.action==='mute_on') setMuted(true); else if(a.action==='mute_off'||a.action==='listen'||a.action==='wake_on') setMuted(false);
+      else if(a.action==='stop') stopAll(); else if(a.action==='vision') ask('Look at my screen and tell me what you see.',{});
+      post('/pulse',{action:'ack',id:a.id},4000).catch(()=>{});
+    } }catch(e){} },2500);
+
+/* ==========================================================
+   THE ORB - 7000 stars on a sphere.
+     idle       slow drift, Rigel blue-white
+     you speak  the surface lifts with your voice
+     thinking   the stars fall into a tilted ring and orbit
+     speaking   waves from the voice's low, mid and high bands, warm gold
+     muted      the sphere unfolds into the constellation Orion
+   ========================================================== */
+const cv=$('sky'), gl=cv.getContext('webgl',{antialias:false,alpha:false,premultipliedAlpha:false});
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const NOISE=`vec3 m289(vec3 x){return x-floor(x*(1./289.))*289.;}vec4 m289(vec4 x){return x-floor(x*(1./289.))*289.;}vec4 perm(vec4 x){return m289(((x*34.)+1.)*x);}
+float snoise(vec3 v){const vec2 C=vec2(1./6.,1./3.);const vec4 D=vec4(0.,.5,1.,2.);vec3 i=floor(v+dot(v,C.yyy));vec3 x0=v-i+dot(i,C.xxx);vec3 g=step(x0.yzx,x0.xyz);vec3 l=1.-g;vec3 i1=min(g.xyz,l.zxy);vec3 i2=max(g.xyz,l.zxy);
+vec3 x1=x0-i1+C.xxx;vec3 x2=x0-i2+C.yyy;vec3 x3=x0-D.yyy;i=m289(i);vec4 p=perm(perm(perm(i.z+vec4(0.,i1.z,i2.z,1.))+i.y+vec4(0.,i1.y,i2.y,1.))+i.x+vec4(0.,i1.x,i2.x,1.));
+float n_=.142857142857;vec3 ns=n_*D.wyz-D.xzx;vec4 j=p-49.*floor(p*ns.z*ns.z);vec4 x_=floor(j*ns.z);vec4 y_=floor(j-7.*x_);vec4 x=x_*ns.x+ns.yyyy;vec4 y=y_*ns.x+ns.yyyy;vec4 h=1.-abs(x)-abs(y);
+vec4 b0=vec4(x.xy,y.xy);vec4 b1=vec4(x.zw,y.zw);vec4 s0=floor(b0)*2.+1.;vec4 s1=floor(b1)*2.+1.;vec4 sh=-step(h,vec4(0.));vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy;vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+vec3 p0=vec3(a0.xy,h.x);vec3 p1=vec3(a0.zw,h.y);vec3 p2=vec3(a1.xy,h.z);vec3 p3=vec3(a1.zw,h.w);vec4 norm=1.79284291400159-.85373472095314*vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3));
+p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;vec4 m=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);m=m*m;return 42.*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));}`;
+const VS=`precision highp float;
+attribute vec3 aPos; attribute vec3 aStar; attribute vec4 aSeed; attribute vec3 aTint;
+uniform float uTime,uLevel,uThink,uSleep,uSpeak,uHear,uScale,uAspect,uDpr,uCalm;
+uniform vec3 uBands; uniform vec2 uCenter;
+varying vec3 vCol; varying float vA;
+${NOISE}
+mat3 rotY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,s,0.,1.,0.,-s,0.,c);}
+mat3 rotX(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,-s,0.,s,c);}
+mat3 rotZ(float a){float c=cos(a),s=sin(a);return mat3(c,-s,0.,s,c,0.,0.,0.,1.);}
+void main(){
+  float t=uTime;
+  if(aSeed.w<0.){                                   // the far sky: a few fixed, faintly twinkling stars
+    gl_Position=vec4(aPos.xy,0.,1.);
+    gl_PointSize=(1.+aSeed.z*1.6)*uDpr;
+    vA=(.10+.22*aSeed.x)*(.6+.4*sin(t*(.3+aSeed.y)+aSeed.x*40.))*(1.-.5*uSleep);
+    vCol=mix(vec3(.74,.83,1.),vec3(1.,.86,.72),step(.82,aSeed.y));
+    return;
+  }
+  vec3 p=aPos;
+  float n=snoise(p*1.5+vec3(0.,t*.11*uCalm,t*.06*uCalm));
+  float r=1.+.05*n;
+  r+=uHear*(.03+uLevel*(.16+.30*snoise(p*3.+vec3(t*1.4))));
+  float lon=atan(p.z,p.x);
+  float wave=sin(p.y*6.5-t*4.6)*uBands.x*.085+sin(p.y*13.+lon*3.-t*7.5)*uBands.y*.05+snoise(p*5.5+vec3(t*2.2))*uBands.z*.065;
+  r+=uSpeak*(wave+uLevel*.05);
+  vec3 sph=rotX(.28)*rotY(t*.07*uCalm+uThink*t*.25)*(p*r);
+  float ang=aSeed.x*6.2832+t*(.55+.9*aSeed.y)/(.6+aSeed.z);       // thinking: a ring, inner stars orbit faster
+  float rr=.62+.42*aSeed.z+.03*sin(t*2.+aSeed.x*30.);
+  vec3 ring=rotZ(.30)*rotX(.50)*vec3(cos(ang)*rr,(aSeed.y-.5)*.06,sin(ang)*rr);       // a tilted ring, seen from above its plane
+  vec3 core=sph*.34*(1.+.10*sin(t*3.2));
+  vec3 think=mix(ring,core,step(.72,aSeed.y));
+  float th=smoothstep(0.,1.,clamp(uThink*1.25-aSeed.x*.25,0.,1.));
+  vec3 pos=mix(sph,think,th);
+  float sl=smoothstep(0.,1.,clamp(uSleep*1.5-aSeed.z*.5,0.,1.));     // muted: Orion's seven stars and its nebula
+  vec3 star=aStar+vec3(sin(t*.5+aSeed.x*50.),cos(t*.4+aSeed.y*50.),0.)*.006;
+  pos=mix(pos,star,sl);
+  float z=pos.z;
+  gl_Position=vec4(uCenter.x+pos.x*uScale/uAspect,uCenter.y+pos.y*uScale,0.,1.);
+  float tw=.75+.25*sin(t*(1.2+aSeed.y*2.)+aSeed.x*60.);
+  gl_PointSize=(1.3+aSeed.z*2.5)*(1.+z*.42)*uDpr*(1.+uLevel*uSpeak*.7+uLevel*uHear*.5)*mix(1.,1.25,sl);
+  vec3 cool=vec3(.74,.83,1.), white=vec3(.94,.96,1.), gold=vec3(1.,.80,.52), ember=vec3(1.,.54,.36), rose=vec3(.91,.42,.60), violet=vec3(.62,.52,1.);
+  vec3 c=mix(cool,white,aSeed.y*.7);
+  c=mix(c,mix(white,cool,.3),uHear*.8);
+  c=mix(c,mix(rose,violet,aSeed.x),th*.85);
+  c=mix(c,mix(gold,ember,aSeed.x*aSeed.x),uSpeak*(.55+.45*uLevel));
+  c=mix(c,aTint,sl);
+  vCol=c;
+  vA=(.42+.55*aSeed.z)*tw*(.55+.45*(z*.5+.5))*(1.+uLevel*uSpeak*.9+uLevel*uHear*.7)*mix(1.,.36,sl);
+}`;
+const FS=`precision mediump float; varying vec3 vCol; varying float vA;
+void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,0.,d); a=a*a; gl_FragColor=vec4(vCol*a*vA,1.); }`;
+const GVS=`attribute vec2 aQ; varying vec2 vQ; void main(){ vQ=aQ; gl_Position=vec4(aQ,0.,1.); }`;
+const GFS=`precision mediump float; varying vec2 vQ; uniform vec2 uCenter; uniform float uAspect,uScale,uLevel,uSleep,uThink,uSpeak,uHear;
+void main(){ vec2 p=(vQ-uCenter)*vec2(uAspect,1.)/uScale; float r=length(p);
+  vec3 cool=vec3(.18,.30,.62), warm=vec3(.62,.34,.16), rose=vec3(.42,.16,.40);
+  vec3 c=mix(cool,rose,uThink); c=mix(c,warm,uSpeak);
+  float g=exp(-r*r*1.35)*(.20+.34*uLevel*(uSpeak+uHear))*(1.-.75*uSleep);
+  float base=.045*exp(-r*r*.18);
+  gl_FragColor=vec4(vec3(.027,.043,.078)+vec3(.02,.03,.06)*base*8.+c*g,1.); }`;
+function prog(vs,fs){ const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){ const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p,sh); } gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
+let P=null, G=null, U={}, GU={}, N=7000, FAR=220, bufs={};
+/* Orion as it stands in the sky: x right, y up, and how many stars gather at each point */
+const ORION_STARS=[  // x, y, share, spread, tint
+  [-.46,.66,.13,.040,[1.,.52,.30]],   // Betelgeuse, the red shoulder
+  [.38,.55,.08,.030,[.80,.87,1.]],    // Bellatrix
+  [-.17,-.03,.08,.028,[.84,.90,1.]],  // Alnitak   \
+  [.0,.05,.09,.030,[.90,.94,1.]],     // Alnilam    } the belt
+  [.16,.13,.08,.028,[.84,.90,1.]],    // Mintaka   /
+  [-.30,-.70,.07,.029,[.80,.87,1.]],  // Saiph
+  [.44,-.64,.15,.042,[.70,.82,1.]],   // Rigel, the blue-white foot
+  [.02,-.30,.09,.075,[.91,.45,.62]]   // the Orion Nebula, hanging from the belt
+];
+function initOrb(){
+  P=prog(VS,FS); G=prog(GVS,GFS);
+  const total=N+FAR, pos=new Float32Array(total*3), star=new Float32Array(total*3), seed=new Float32Array(total*4), tint=new Float32Array(total*3);
+  const rnd=()=>Math.random(), gauss=()=>{ let u=0; for(let i=0;i<4;i++) u+=rnd(); return (u-2)/1.0; };
+  const ga=Math.PI*(3-Math.sqrt(5));
+  for(let i=0;i<N;i++){
+    const y=1-(i/(N-1))*2, rad=Math.sqrt(1-y*y), th=ga*i;
+    let px=Math.cos(th)*rad+(rnd()-.5)*.045, py=y+(rnd()-.5)*.045, pz=Math.sin(th)*rad+(rnd()-.5)*.045; const pl=Math.hypot(px,py,pz)||1;
+    pos.set([px/pl,py/pl,pz/pl],i*3);
+    seed.set([rnd(),rnd(),rnd(),1],i*4);
+    let u=rnd(), k=-1, acc=0; for(let j=0;j<ORION_STARS.length;j++){ acc+=ORION_STARS[j][2]; if(u<acc){ k=j; break; } }
+    if(k>=0){ const s=ORION_STARS[k], w=s[3]*(.5+rnd()*1.5); star.set([s[0]+gauss()*w,s[1]+gauss()*w,gauss()*.02],i*3); tint.set(s[4],i*3); }
+    else { const rr=Math.sqrt(rnd())*1.45, aa=rnd()*6.2832; star.set([Math.cos(aa)*rr*1.1,Math.sin(aa)*rr,0],i*3); tint.set([.30,.38,.58],i*3); }   // the dust between them
+  }
+  for(let i=N;i<total;i++){ pos.set([rnd()*2-1,rnd()*2-1,0],i*3); seed.set([rnd(),rnd(),rnd(),-1],i*4); }
+  const attr=(name,data,size)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW); bufs[name]=[b,size]; };
+  attr('aPos',pos,3); attr('aStar',star,3); attr('aSeed',seed,4); attr('aTint',tint,3);
+  const q=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,q); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW); bufs.aQ=[q,2];
+  for(const n of ['uTime','uLevel','uThink','uSleep','uSpeak','uHear','uScale','uAspect','uDpr','uBands','uCenter','uCalm']) U[n]=gl.getUniformLocation(P,n);
+  for(const n of ['uCenter','uAspect','uScale','uLevel','uSleep','uThink','uSpeak','uHear']) GU[n]=gl.getUniformLocation(G,n);
+}
+function fit(){ const d=Math.min(devicePixelRatio||1,2); cv.width=Math.round(innerWidth*d); cv.height=Math.round(innerHeight*d); gl.viewport(0,0,cv.width,cv.height); }
+addEventListener('resize',fit);
+const A={think:0,sleep:S.muted?1:0,speak:0,hear:0,level:0,b:[0,0,0]};       // eased values the shaders read
+const ease=(cur,to,dt,rate)=>cur+(to-cur)*(1-Math.exp(-dt*rate));
+let last=performance.now(), t0=last;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000); last=now;
+  const playing=S.speaking;
+  let lvl=0, b=[0,0,0];
+  if(playing&&outAn){ outAn.getByteFrequencyData(fbBuf); const band=(a,z)=>{ let s=0; for(let i=a;i<z;i++) s+=fbBuf[i]; return s/((z-a)*255); };
+    b=[band(1,6),band(6,22),band(22,80)]; lvl=Math.min(1,(b[0]*1.2+b[1]+b[2]*.8)*1.15); }
+  else if(!S.muted&&(S.hearing||S.micOk)){ lvl=Math.min(1,micLevel*9); }
+  micLevel*=.9;
+  A.level=ease(A.level,lvl,dt,lvl>A.level?26:7);
+  for(let i=0;i<3;i++) A.b[i]=ease(A.b[i],b[i]*1.6,dt,b[i]*1.6>A.b[i]?30:9);
+  const thinking=S.thinking>0&&!playing&&!S.hearing;
+  A.think=ease(A.think,thinking?1:0,dt,thinking?3.2:5);
+  A.sleep=ease(A.sleep,(S.muted&&!(MUTE_MIC_ONLY&&(playing||S.thinking>0)))?1:0,dt,2.4);       // a muted microphone does not put Orion to sleep while it works
+  A.speak=ease(A.speak,playing?1:0,dt,6);
+  A.hear=ease(A.hear,(S.hearing||S.paused)?1:(playing||thinking||S.muted?0:.25),dt,6);
+  const aspect=cv.width/cv.height, scale=Math.min(.40,.40*aspect), d=Math.min(devicePixelRatio||1,2), cy=.30;
+  gl.disable(gl.BLEND); gl.useProgram(G); bind(G,'aQ');
+  gl.uniform2f(GU.uCenter,0,cy); gl.uniform1f(GU.uAspect,aspect); gl.uniform1f(GU.uScale,scale); gl.uniform1f(GU.uLevel,A.level);
+  gl.uniform1f(GU.uSleep,A.sleep); gl.uniform1f(GU.uThink,A.think); gl.uniform1f(GU.uSpeak,A.speak); gl.uniform1f(GU.uHear,A.hear);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.useProgram(P);
+  for(const n of ['aPos','aStar','aSeed','aTint']) bind(P,n);
+  gl.uniform1f(U.uTime,(now-t0)/1000); gl.uniform1f(U.uLevel,A.level); gl.uniform1f(U.uThink,A.think); gl.uniform1f(U.uSleep,A.sleep);
+  gl.uniform1f(U.uSpeak,A.speak); gl.uniform1f(U.uHear,A.hear); gl.uniform1f(U.uScale,scale); gl.uniform1f(U.uAspect,aspect); gl.uniform1f(U.uDpr,d);
+  gl.uniform3f(U.uBands,A.b[0],A.b[1],A.b[2]); gl.uniform2f(U.uCenter,0,cy); gl.uniform1f(U.uCalm,REDUCED?.25:1);
+  gl.drawArrays(gl.POINTS,0,N+FAR);
+  requestAnimationFrame(frame);
+}
+function bind(p,name){ const [b,size]=bufs[name], loc=gl.getAttribLocation(p,name); if(loc<0) return; gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0); }
+
+/* ---------------- start ---------------- */
+async function start(){
+  try{ if(gl){ initOrb(); fit(); requestAnimationFrame(frame); } }catch(e){ note('orb failed',e.message); }
+  setMuted(S.muted,true); setSpeak(S.speakOn); sw('swBarge',S.bargeOn);
+  eventLoop(); connectVoice();
+  const ctx=outCtx();
+  if(ctx.state!=='running'){                     // the browser wants one click before it plays sound
+    try{ await ctx.resume(); }catch(e){}
+    if(ctx.state!=='running'){ $('wake').classList.add('on');
+      const go=()=>{ ctx.resume(); $('wake').classList.remove('on'); removeEventListener('pointerdown',go); removeEventListener('keydown',go); if(!S.muted) micOpen(); };
+      addEventListener('pointerdown',go); addEventListener('keydown',go); }
+  }
+  setStatus();
+}
+start();
+</script>
+</body>
+</html>

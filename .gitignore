@@ -1,0 +1,16 @@
+# built on each Mac by the installer
+orion.app/
+orion-status
+orion-status.new
+orion_popup_watch
+orion_popup_watch.new
+
+# developer-mode backups and anything local
+backup_dev/
+backup_*/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.orion_*
+.claude/
